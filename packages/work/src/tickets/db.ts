@@ -9,8 +9,28 @@ const workspaceContext = lazyRequire<WorkspaceContextModule>(
   () => require("@zana-ai/core").project.workspaceContext
 );
 
+// better-sqlite3 loads its native addon LAZILY, inside the Database
+// constructor — not at require() time. So a bare `try require catch` guard is
+// not enough: on an ABI mismatch (e.g. the daemon's Node was upgraded and the
+// prebuilt binary targets NODE_MODULE_VERSION 127 while the runtime needs 147)
+// require() succeeds and returns a function, but the FIRST `new Database()`
+// throws ERR_DLOPEN_FAILED — which here would be uncaught and take the entire
+// ticket board down instead of degrading to the JSON fallback store.
+//
+// Probe the addon with a throwaway in-memory handle so we detect an unusable
+// native binding at load time and fall back cleanly, exactly as the sibling
+// SQLite loaders (task-router.ts, statusline.ts) already do at their call sites.
 let Database: any;
-try { Database = require("better-sqlite3"); } catch { Database = null; }
+try {
+  Database = require("better-sqlite3");
+  // Force the lazy native addon to load now; :memory: never touches the
+  // tenant-isolation gate in getDbPath(), so this is safe regardless of
+  // workspace-context state.
+  const probe = new Database(":memory:");
+  probe.close();
+} catch {
+  Database = null;
+}
 
 let _db: any = null;
 
