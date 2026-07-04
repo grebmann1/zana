@@ -53,9 +53,9 @@ describe("checkSystemResources", () => {
     expect(checkSystemResources("hard")).toBeNull();
   });
 
-  it("soft fails when load exceeds cores * 0.8 but not cores * 2.0", () => {
+  it("soft fails when load exceeds cores * 4.0 but not cores * 8.0", () => {
     const cores = os.cpus().length;
-    setLoad(cores * 1.2); // above soft (0.8x), below hard (2.0x)
+    setLoad(cores * 5); // above soft (4.0x), below hard (8.0x)
     const soft = checkSystemResources("soft");
     const hard = checkSystemResources("hard");
     expect(soft).toMatch(/CPU load too high/);
@@ -63,9 +63,9 @@ describe("checkSystemResources", () => {
     expect(hard).toBeNull();
   });
 
-  it("hard fails when load exceeds cores * 2.0", () => {
+  it("hard fails when load exceeds cores * 8.0", () => {
     const cores = os.cpus().length;
-    setLoad(cores * 3); // above hard cap
+    setLoad(cores * 9); // above hard cap
     const hard = checkSystemResources("hard");
     expect(hard).toMatch(/CPU load too high/);
     expect(hard).toMatch(/hard threshold/);
@@ -73,7 +73,7 @@ describe("checkSystemResources", () => {
 
   it("default (no severity arg) is soft", () => {
     const cores = os.cpus().length;
-    setLoad(cores * 1.2);
+    setLoad(cores * 5);
     expect(checkSystemResources()).toMatch(/soft threshold/);
   });
 });

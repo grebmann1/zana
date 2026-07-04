@@ -49,8 +49,8 @@ export function getMaxConcurrentAgents() {
 export function checkSystemResources(severity: "soft" | "hard" = "soft") {
   const cfg = moduleConfig.get()?.system;
   if (cfg?.cpuGateEnabled !== true) return null; // gate off by default; opt in via system.cpuGateEnabled
-  const cpuSoft = cfg?.cpuLoadThreshold ?? 0.8;
-  const cpuHard = cfg?.cpuLoadHardCap ?? 2.0;
+  const cpuSoft = cfg?.cpuLoadThreshold ?? 4.0;
+  const cpuHard = cfg?.cpuLoadHardCap ?? 8.0;
   const factor = severity === "hard" ? cpuHard : cpuSoft;
 
   const load1m = os.loadavg()[0];
