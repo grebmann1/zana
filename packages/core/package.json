@@ -4,7 +4,7 @@
   "description": "Zana engine — multi-agent orchestration, scheduling, persistence, and module system. Used by @zana-ai/mcp.",
   "main": "dist/src/index.js",
   "bin": {
-    "zana-daemon": "./dist/bin/daemon.js"
+    "zana-daemon": "dist/bin/daemon.js"
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json && node scripts/copy-assets.js",
@@ -62,7 +62,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/grebmann1/zana.git",
+    "url": "git+https://github.com/grebmann1/zana.git",
     "directory": "packages/core"
   },
   "homepage": "https://github.com/grebmann1/zana#readme"

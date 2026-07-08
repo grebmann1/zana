@@ -20,7 +20,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/grebmann1/zana.git",
+    "url": "git+https://github.com/grebmann1/zana.git",
     "directory": "packages/intelligence"
   },
   "homepage": "https://github.com/grebmann1/zana#readme"

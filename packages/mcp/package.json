@@ -4,7 +4,7 @@
   "description": "Zana MCP server — exposes Zana orchestration as MCP tools for Claude Code and other AI tools. Install this to use /zana in any project.",
   "main": "dist/src/mcp-server.js",
   "bin": {
-    "zana-mcp-server": "./dist/bin/zana-mcp-server.js"
+    "zana-mcp-server": "dist/bin/zana-mcp-server.js"
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
@@ -40,7 +40,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/grebmann1/zana.git",
+    "url": "git+https://github.com/grebmann1/zana.git",
     "directory": "packages/mcp"
   },
   "homepage": "https://github.com/grebmann1/zana#readme"
