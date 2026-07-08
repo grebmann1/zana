@@ -1,6 +1,6 @@
 {
   "name": "@zana-ai/swarm",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "description": "Multi-daemon swarm coordination — router, events, spawner.",
   "main": "dist/src/index.js",
   "scripts": {
@@ -11,7 +11,7 @@
     "node": ">=20.0.0"
   },
   "dependencies": {
-    "@zana-ai/core": "0.3.1"
+    "@zana-ai/core": "0.4.0"
   },
   "files": [
     "dist/"

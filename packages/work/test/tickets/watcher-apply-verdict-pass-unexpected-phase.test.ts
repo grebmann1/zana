@@ -16,7 +16,7 @@
 // Driven through the REAL bus sequence (rule fire -> spawn -> agent:terminated
 // with "VERDICT: PASS"). No real Claude, no real SQLite, no real spawns.
 
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
@@ -48,6 +48,14 @@ function makeStubService(ticket: any) {
   };
   return stub;
 }
+
+// This test drives the async bus sequence with real-timer `setTimeout` sleeps.
+// If a sibling test file sharing this worker leaked fake timers (never called
+// vi.useRealTimers), those sleeps would never fire and the test would hang to
+// the 5s timeout. Defensively assert real timers are active.
+beforeEach(() => {
+  vi.useRealTimers();
+});
 
 afterEach(() => {
   if (watcher) {
