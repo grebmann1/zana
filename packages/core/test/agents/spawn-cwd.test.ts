@@ -182,6 +182,22 @@ describe("resolveConfinedCwd — allowExternalCwd (auto-register external projec
     }
   });
 
+  it("returns a failed-to-register error when importProject throws", () => {
+    // The external cwd passes every safety check (exists, is a dir, not sensitive),
+    // so auto-registration is attempted — but the registry write itself fails.
+    // The catch branch must surface a confinement error, not throw.
+    mockImportProject.mockImplementation(() => {
+      throw new Error("disk full");
+    });
+    const r = resolveConfinedCwd({ cwd: outside, workspace, allowExternalCwd: true });
+    expect("error" in r).toBe(true);
+    if ("error" in r) {
+      expect(r.error).toMatch(/failed to register external cwd/);
+      expect(r.error).toMatch(/disk full/);
+    }
+    expect(mockImportProject).toHaveBeenCalledWith(outside);
+  });
+
   it("does NOT auto-register when a projectId is explicitly provided (strict projectId mode)", () => {
     // When a projectId is given, the confinement root is that project's path.
     // An external cwd should still be rejected even with allowExternalCwd=true,
