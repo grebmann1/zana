@@ -2,7 +2,7 @@
 //
 // Strategy: vi.mock node:os so we can control loadavg / cpus counts without
 // touching real system state. moduleConfig is pointed at an empty tmp dir so
-// the default thresholds (cpuLoadThreshold=0.8, cpuLoadHardCap=2.0) come from
+// the default thresholds (cpuLoadThreshold=4.0, cpuLoadHardCap=8.0) come from
 // the in-memory DEFAULTS and no real workspace init is required.
 //
 // No real spawning, no real PTY, no network — fully deterministic.
@@ -38,7 +38,7 @@ let tmpDir: string;
 beforeAll(() => {
   tmpDir = fs.mkdtempSync(path.join(osReal.tmpdir(), "zana-lifecycle-test-"));
   moduleConfig.setConfigPath(path.join(tmpDir, "config.json"));
-  // No config file → `load()` falls back to DEFAULTS: soft=0.8, hard=2.0
+  // No config file → `load()` falls back to DEFAULTS: soft=4.0, hard=8.0
 });
 
 beforeEach(() => {
@@ -66,57 +66,57 @@ function stubOs(load1m: number, cpuCount: number) {
 // ---------------------------------------------------------------------------
 describe("checkSystemResources — soft severity (default)", () => {
   it("returns null when 1-min load is well below soft threshold", () => {
-    // 4 cores × 0.8 = 3.2; actual load = 1.0 → ok
+    // 4 cores × 4.0 = 16.0; actual load = 1.0 → ok
     stubOs(1.0, 4);
     expect(checkSystemResources()).toBeNull();
   });
 
   it("returns null when load exactly equals the threshold (not strictly greater)", () => {
-    // 4 cores × 0.8 = 3.2; load = 3.2 → not triggered (> not >=)
-    stubOs(3.2, 4);
+    // 4 cores × 4.0 = 16.0; load = 16.0 → not triggered (> not >=)
+    stubOs(16.0, 4);
     expect(checkSystemResources()).toBeNull();
   });
 
   it("returns an error string when load exceeds the soft threshold", () => {
-    // 4 cores × 0.8 = 3.2; load = 4.0 → overloaded
-    stubOs(4.0, 4);
+    // 4 cores × 4.0 = 16.0; load = 20.0 → overloaded
+    stubOs(20.0, 4);
     const result = checkSystemResources("soft");
     expect(typeof result).toBe("string");
     expect(result).toMatch(/CPU load too high/);
-    expect(result).toMatch(/4\.00/);   // load1m formatted to 2dp
+    expect(result).toMatch(/20\.00/);  // load1m formatted to 2dp
     expect(result).toMatch(/soft/);    // severity label present
     expect(result).toMatch(/4 cores/); // cpu count present
   });
 
   it("error string includes the formatted max-load value (cpuCount × factor)", () => {
-    // 2 cores × 0.8 = 1.6; load = 2.0
-    stubOs(2.0, 2);
+    // 2 cores × 4.0 = 8.0; load = 20.0 → overloaded
+    stubOs(20.0, 2);
     const result = checkSystemResources();
-    expect(result).toMatch(/1\.60/);   // max threshold value
-    expect(result).toMatch(/80%/);     // human-readable % factor
+    expect(result).toMatch(/8\.00/);   // max threshold value
+    expect(result).toMatch(/400%/);    // human-readable % factor
   });
 
   it("scales ceiling with cpu count — more cores raise the allowed maximum", () => {
-    // 8 cores × 0.8 = 6.4; load = 6.0 → still ok
-    stubOs(6.0, 8);
+    // 8 cores × 4.0 = 32.0; load = 30.0 → still ok
+    stubOs(30.0, 8);
     expect(checkSystemResources()).toBeNull();
 
-    // Same load on 4 cores: 4 × 0.8 = 3.2 → overloaded
-    stubOs(6.0, 4);
+    // Same load on 4 cores: 4 × 4.0 = 16.0 → overloaded
+    stubOs(30.0, 4);
     expect(checkSystemResources()).not.toBeNull();
   });
 });
 
 describe("checkSystemResources — hard severity", () => {
-  it("returns null at a load that fails soft but passes hard (cap 2.0×)", () => {
-    // 4 cores × soft=0.8 = 3.2 → would fail soft; 4 × hard=2.0 = 8.0 → ok
-    stubOs(4.0, 4);
+  it("returns null at a load that fails soft but passes hard (cap 8.0×)", () => {
+    // 4 cores × soft=4.0 = 16.0 → would fail soft; 4 × hard=8.0 = 32.0 → ok
+    stubOs(20.0, 4);
     expect(checkSystemResources("hard")).toBeNull();
   });
 
   it("returns an error string when load exceeds the hard cap", () => {
-    // 4 cores × 2.0 = 8.0; load = 9.0 → overloaded (hard)
-    stubOs(9.0, 4);
+    // 4 cores × 8.0 = 32.0; load = 40.0 → overloaded (hard)
+    stubOs(40.0, 4);
     const result = checkSystemResources("hard");
     expect(typeof result).toBe("string");
     expect(result).toMatch(/CPU load too high/);

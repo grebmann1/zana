@@ -98,6 +98,7 @@ export async function handleOrchestratorCommand(payload: any, getWorkspaceFn: an
         cwd: params.cwd,
         projectId: params.projectId,
         workspace: getWorkspaceFn ? getWorkspaceFn() : process.env.HOME,
+        allowExternalCwd: true, // Allow spawning into sibling projects outside the workspace
       });
       if ("error" in cwdResult) return { error: cwdResult.error };
       const result = spawnHeadlessAgent(profile, { prompt, cwd: cwdResult.cwd, parentAgentId });
@@ -119,6 +120,7 @@ export async function handleOrchestratorCommand(payload: any, getWorkspaceFn: an
         cwd: params.cwd,
         projectId: params.projectId,
         workspace: getWorkspaceFn ? getWorkspaceFn() : process.env.HOME,
+        allowExternalCwd: true, // Allow spawning into sibling projects outside the workspace
       });
       if ("error" in cwdResult) return { error: cwdResult.error };
       const guardrails = require("../guardrails/index");
@@ -175,10 +177,20 @@ export async function handleOrchestratorCommand(payload: any, getWorkspaceFn: an
       return profileStore.listProfiles().map((p) => ({
         id: p.id,
         name: p.displayName,
+        // `displayName` mirrors `name` for UI consumers (e.g. the command
+        // center's tickets board) that key on the canonical profile field
+        // rather than the agent-facing `name` alias.
+        displayName: p.displayName,
         icon: p.icon,
         category: p.category,
         description: p.description,
         model: p.model,
+        // Where the profile is defined, so a UI can badge/count built-in vs
+        // user profiles without a second lookup. `builtIn` is stamped by the
+        // profile store on load.
+        origin: p.builtIn ? "builtin" : "workspace",
+        allowedTools: p.allowedTools,
+        disallowedTools: p.disallowedTools,
         // `lens` lets callers pick voters by concern (e.g. the council
         // auto-roster maps a question to relevant lenses). Coordination/util
         // profiles have no lens — that's how the council filters them out.
@@ -260,6 +272,13 @@ export async function handleOrchestratorCommand(payload: any, getWorkspaceFn: an
         Object.entries(fields).filter(([_, v]) => v !== undefined)
       );
       return _ticketService().updateTicket(ticketId, cleanFields, updatedBy);
+    }
+    case "ticket_assign": {
+      return _ticketService().setAssignee(
+        params.ticketId,
+        { profileId: params.profileId, assigneeName: params.assigneeName },
+        params.assignedBy,
+      );
     }
     case "ticket_add_to_sprint": {
       return _ticketService().addTicketToSprint(params.ticketId, params.sprintId);
@@ -596,6 +615,7 @@ export async function handleOrchestratorCommand(payload: any, getWorkspaceFn: an
         cwd: params.cwd,
         projectId: params.projectId,
         workspace: getWorkspaceFn ? getWorkspaceFn() : process.env.HOME,
+        allowExternalCwd: true, // Allow spawning into sibling projects outside the workspace
       });
       if ("error" in cwdResult) return { error: cwdResult.error };
       const result = await spawnOneShot(profile, prompt, { cwd: cwdResult.cwd, timeout: params.timeout });

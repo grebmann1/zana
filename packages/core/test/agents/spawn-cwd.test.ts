@@ -9,10 +9,14 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
-// Stub the project registry — resolveConfinedCwd calls getById for projectId.
-const { mockGetById } = vi.hoisted(() => ({ mockGetById: vi.fn() }));
+// Stub the project registry — resolveConfinedCwd calls getById for projectId and importProject for auto-registration.
+const { mockGetById, mockImportProject } = vi.hoisted(() => ({
+  mockGetById: vi.fn(),
+  mockImportProject: vi.fn(),
+}));
 vi.mock("@zana-ai/core/src/project/registry.ts", () => ({
   getById: mockGetById,
+  importProject: mockImportProject,
 }));
 
 import { resolveConfinedCwd } from "@zana-ai/core/src/agents/spawn-cwd.ts";
@@ -122,5 +126,68 @@ describe("resolveConfinedCwd — projectId", () => {
     mockGetById.mockReturnValue({ id: "proj_gone", path: path.join(outside, "deleted") });
     const r = resolveConfinedCwd({ projectId: "proj_gone", workspace });
     expect("error" in r && r.error).toMatch(/no longer exists/);
+  });
+});
+
+describe("resolveConfinedCwd — allowExternalCwd (auto-register external projects)", () => {
+  it("refuses an external cwd when allowExternalCwd is false (default)", () => {
+    const r = resolveConfinedCwd({ cwd: outside, workspace });
+    expect("error" in r && r.error).toMatch(/must be within the workspace/);
+  });
+
+  it("auto-registers an external cwd when allowExternalCwd is true", () => {
+    mockImportProject.mockReturnValue({ id: "proj_auto", path: outside });
+
+    const r = resolveConfinedCwd({ cwd: outside, workspace, allowExternalCwd: true });
+
+    // Debug: log the actual result if it's an error
+    if ("error" in r) {
+      console.log("Unexpected error:", r.error);
+    }
+
+    expect("cwd" in r).toBe(true);
+    if ("cwd" in r) {
+      expect(r.cwd).toBe(outside);
+    }
+    expect(mockImportProject).toHaveBeenCalledWith(outside);
+  });
+
+  it("refuses to auto-register a non-existent path", () => {
+    const ghost = path.join(outside, "does-not-exist");
+    const r = resolveConfinedCwd({ cwd: ghost, workspace, allowExternalCwd: true });
+    expect("error" in r && r.error).toMatch(/non-existent external path/);
+  });
+
+  it("refuses to auto-register a file (not a directory)", () => {
+    const file = path.join(outside, "file.txt");
+    fs.writeFileSync(file, "test");
+    const r = resolveConfinedCwd({ cwd: file, workspace, allowExternalCwd: true });
+    expect("error" in r && r.error).toMatch(/not a directory/);
+  });
+
+  it("refuses to auto-register sensitive system directories", () => {
+    // Test a few sensitive paths (assuming tests don't run as root with write access to /)
+    const sensitive = ["/", "/etc", "/bin"];
+    for (const dir of sensitive) {
+      if (fs.existsSync(dir)) {
+        const r = resolveConfinedCwd({ cwd: dir, workspace, allowExternalCwd: true });
+        if ("cwd" in r) {
+          console.log(`UNEXPECTED SUCCESS for ${dir}: got cwd=${r.cwd}`);
+        }
+        expect("error" in r).toBe(true);
+        if ("error" in r) {
+          expect(r.error).toMatch(/sensitive directory/);
+        }
+      }
+    }
+  });
+
+  it("does NOT auto-register when a projectId is explicitly provided (strict projectId mode)", () => {
+    // When a projectId is given, the confinement root is that project's path.
+    // An external cwd should still be rejected even with allowExternalCwd=true,
+    // because the user explicitly scoped to a projectId.
+    mockGetById.mockReturnValue({ id: "proj_x", path: workspace });
+    const r = resolveConfinedCwd({ cwd: outside, projectId: "proj_x", workspace, allowExternalCwd: true });
+    expect("error" in r && r.error).toMatch(/must be within project proj_x/);
   });
 });

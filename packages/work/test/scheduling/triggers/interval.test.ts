@@ -75,6 +75,34 @@ describe("interval.stop()", () => {
   });
 });
 
+// ── fireFn error isolation ─────────────────────────────────────────────────────
+
+describe("interval.start() error isolation", () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it("swallows a throwing fireFn and keeps firing on subsequent ticks", () => {
+    // The timer callback wraps fireFn in a try/catch so one bad fire (e.g. a
+    // scheduled task that throws) does not tear down the interval — the next
+    // tick must still invoke fireFn. Without this, a single failure would
+    // silently stop all future runs of the schedule.
+    const fire = vi.fn()
+      .mockImplementationOnce(() => { throw new Error("boom"); });
+
+    const handle = interval.start("s-throwing-fire", 500, fire);
+
+    // First tick throws inside the callback but must not propagate.
+    expect(() => vi.advanceTimersByTime(500)).not.toThrow();
+    expect(fire).toHaveBeenCalledTimes(1);
+
+    // Timer survives the failure and fires again on the next tick.
+    vi.advanceTimersByTime(500);
+    expect(fire).toHaveBeenCalledTimes(2);
+
+    interval.stop(handle);
+  });
+});
+
 // ── kind constant ─────────────────────────────────────────────────────────────
 
 describe("interval.kind", () => {

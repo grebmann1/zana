@@ -152,6 +152,28 @@ export const tickets: ToolDomain = {
       },
     },
     {
+      name: "zana_ticket_assign",
+      description:
+        "Set or clear a ticket's assignee explicitly (the deliberate, human/board-driven reassignment path). Pass profileId to assign to an agent profile; pass assigneeName for a free-text assignee; pass neither to UNASSIGN. Unlike claiming, this does NOT force the assignee to the calling agent — it assigns to whoever you specify. Unlike the auto-router's bind, it always applies (it can reassign an already-assigned ticket).",
+      inputSchema: {
+        type: "object",
+        properties: {
+          ticketId: { type: "string", description: "Ticket ID to (re)assign" },
+          profileId: {
+            type: "string",
+            description:
+              "Agent profile id to assign to (e.g. 'architect'). Omit or pass empty string together with an empty assigneeName to unassign.",
+          },
+          assigneeName: {
+            type: "string",
+            description:
+              "Free-text display name for the assignee. When profileId is set this overrides the resolved display name; when profileId is empty this is a profile-less free-text assign.",
+          },
+        },
+        required: ["ticketId"],
+      },
+    },
+    {
       name: "zana_ticket_update",
       description:
         "Update a ticket with progress, plan, status, review phase, or files changed. Workers and reviewers use this to report progress and advance the review pipeline.",
@@ -289,10 +311,12 @@ export const tickets: ToolDomain = {
       return tickets.map((t: any) => ({
         id: t.id,
         title: t.title,
+        description: t.description,
         status: t.status,
         priority: t.priority,
         assigneeId: t.assigneeId,
         assigneeName: t.assigneeName,
+        assigneeProfileId: t.assigneeProfileId,
         sprintId: t.sprintId,
         labels: t.labels,
         type: t.type,
@@ -302,6 +326,8 @@ export const tickets: ToolDomain = {
         commentCount: Array.isArray(t.comments) ? t.comments.length : 0,
         createdAt: t.createdAt,
         updatedAt: t.updatedAt,
+        closedAt: t.closedAt,
+        resultSummary: t.resultSummary,
       }));
     },
     zana_ticket_get: (args, { callCore }) => callCore("ticket_get", { ticketId: args.ticketId }),
@@ -388,6 +414,13 @@ export const tickets: ToolDomain = {
         sprintId: args.sprintId,
         parentId: args.parentId,
         updatedBy: env("ZANA_TERMINAL_ID", "agent"),
+      }),
+    zana_ticket_assign: (args, { callCore }) =>
+      callCore("ticket_assign", {
+        ticketId: args.ticketId,
+        profileId: args.profileId,
+        assigneeName: args.assigneeName,
+        assignedBy: env("ZANA_TERMINAL_ID", "agent"),
       }),
     zana_ticket_verdict: (args, { callCore }) =>
       callCore("ticket_verdict", {

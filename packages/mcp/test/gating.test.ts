@@ -9,8 +9,10 @@
 import { describe, it, expect } from "vitest";
 import {
   DAEMON_GATED_TOOL_NAMES,
+  EXPERIMENTAL_TOOL_NAMES,
   ZANA_DAEMON_TOOLS,
   ZANA_MASTER_MODE,
+  isFrozen,
 } from "../src/gating.ts";
 
 // The canonical list of daemon-gated tool names (must stay in sync with
@@ -99,6 +101,39 @@ describe("ZANA_DAEMON_TOOLS flag", () => {
     } else {
       expect(ZANA_DAEMON_TOOLS).toBe(false);
     }
+  });
+});
+
+describe("isFrozen (ADR 0009 frozen-subsystem gate)", () => {
+  // Frozen tools are hidden from tools/list AND rejected at tools/call unless
+  // their ZANA_*_EXPERIMENTAL flag is set. The flag is read once at module
+  // load; the test runner does not set these vars, so we derive the expected
+  // value from process.env to stay deterministic regardless of the environment.
+  it("reports each experimental tool as frozen iff its flag is off", () => {
+    for (const [tool, flag] of EXPERIMENTAL_TOOL_NAMES) {
+      const flagOn = process.env[flag] === "1" || process.env[flag] === "true";
+      expect(isFrozen(tool), `${tool} frozen state must track ${flag}`).toBe(!flagOn);
+    }
+  });
+
+  it("never freezes a tool that is not in the experimental map", () => {
+    // Regardless of any env flag, non-experimental tools are always live.
+    const nonExperimental = [
+      "zana_ticket_create",
+      "zana_spawn_agent", // daemon-gated, but NOT experimental/frozen
+      "zana_swarm_spawn",
+      "totally_unknown_tool",
+    ];
+    for (const name of nonExperimental) {
+      expect(isFrozen(name), `'${name}' should never be frozen`).toBe(false);
+    }
+  });
+
+  it("maps exactly the three frozen tools (planner + memory), not swarm", () => {
+    expect([...EXPERIMENTAL_TOOL_NAMES.keys()].sort()).toEqual(
+      ["zana_memory_search", "zana_memory_store", "zana_plan_create"],
+    );
+    expect(EXPERIMENTAL_TOOL_NAMES.has("zana_swarm_spawn")).toBe(false);
   });
 });
 

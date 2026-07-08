@@ -29,4 +29,15 @@ describe("interval.start() — intervalMs validation", () => {
     vi.advanceTimersByTime(10_000);
     expect(fire).not.toHaveBeenCalled();
   });
+
+  // interval.test.ts already pins that the message carries the scheduleId.
+  // This pins the OTHER half of the diagnostic: the offending intervalMs value
+  // is surfaced verbatim (`invalid intervalMs=<value>`), so an operator can see
+  // WHICH bad config value triggered the rejection — not just which schedule.
+  it("error message surfaces the offending intervalMs value verbatim", () => {
+    expect(() => interval.start("s-msg", -100, vi.fn()))
+      .toThrow("intervalMs=-100");
+    expect(() => interval.start("s-msg", NaN, vi.fn()))
+      .toThrow("intervalMs=NaN");
+  });
 });

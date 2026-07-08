@@ -268,3 +268,111 @@ describe("zana_ticket_children handler", () => {
     expect(result).toEqual(errorEnvelope);
   });
 });
+
+// ─────────────────────────────────────────────────────────────────────────────
+// zana_ticket_list_ready
+//
+// Not a thin passthrough: it forwards only sprintId to the ticket_list_ready op
+// and slims each ready ticket down to the dispatch-summary shape
+// ({id,title,status,priority,sprintId,blockedBy,createdAt}), dropping every
+// other field — but only when the core returns an array. A non-array result is
+// passed through untouched. Both branches are the behavior worth pinning.
+// ─────────────────────────────────────────────────────────────────────────────
+
+describe("zana_ticket_list_ready handler", () => {
+  const handler = getHandler("zana_ticket_list_ready");
+
+  it("forwards only sprintId to the ticket_list_ready op", async () => {
+    const captured: unknown[] = [];
+    const callCore = (op: string, args: unknown) => {
+      captured.push({ op, args });
+      return Promise.resolve([]);
+    };
+
+    await handler({ sprintId: "s-9" }, { callCore });
+
+    expect(captured).toHaveLength(1);
+    expect((captured[0] as any).op).toBe("ticket_list_ready");
+    expect((captured[0] as any).args).toEqual({ sprintId: "s-9" });
+  });
+
+  it("slims each ready ticket to the dispatch-summary shape and drops extra fields", async () => {
+    const ready = [
+      rawTicket({ id: "r-1", sprintId: "s-1", blockedBy: ["b-1"], internalField: "secret" }),
+      rawTicket({ id: "r-2", title: "Second", status: "rework", priority: "high", createdAt: "2026-02-02T00:00:00Z" }),
+    ];
+    const result = (await handler(
+      { sprintId: "s-1" },
+      { callCore: fakeCallCore(ready) },
+    )) as Array<Record<string, unknown>>;
+
+    expect(result).toEqual([
+      { id: "r-1", title: "Fix the thing", status: "backlog", priority: "medium", sprintId: "s-1", blockedBy: ["b-1"], createdAt: "2026-01-01T00:00:00Z" },
+      { id: "r-2", title: "Second", status: "rework", priority: "high", sprintId: null, blockedBy: [], createdAt: "2026-02-02T00:00:00Z" },
+    ]);
+    // Fields not in the summary shape must not leak through.
+    expect(result[0]).not.toHaveProperty("internalField");
+    expect(result[0]).not.toHaveProperty("comments");
+    expect(result[0]).not.toHaveProperty("assigneeId");
+  });
+
+  it("passes a non-array core result through untouched", async () => {
+    const errorEnvelope = { ok: false, error: "no sprint" };
+    const result = await handler({}, { callCore: fakeCallCore(errorEnvelope) });
+    expect(result).toEqual(errorEnvelope);
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// zana_ticket_assign — thin passthrough to the ticket_assign core op
+// ─────────────────────────────────────────────────────────────────────────────
+
+describe("zana_ticket_assign handler", () => {
+  const handler = getHandler("zana_ticket_assign");
+
+  it("forwards ticketId/profileId/assigneeName to the ticket_assign op and stamps assignedBy", async () => {
+    const prev = process.env.ZANA_TERMINAL_ID;
+    process.env.ZANA_TERMINAL_ID = "term-42";
+    try {
+      const captured: unknown[] = [];
+      const callCore = (op: string, args: unknown) => {
+        captured.push({ op, args });
+        return Promise.resolve({ ok: true });
+      };
+
+      await handler(
+        { ticketId: "t-1", profileId: "architect", assigneeName: "The Architect" },
+        { callCore },
+      );
+
+      expect(captured).toHaveLength(1);
+      expect((captured[0] as any).op).toBe("ticket_assign");
+      expect((captured[0] as any).args).toEqual({
+        ticketId: "t-1",
+        profileId: "architect",
+        assigneeName: "The Architect",
+        assignedBy: "term-42",
+      });
+    } finally {
+      if (prev === undefined) delete process.env.ZANA_TERMINAL_ID;
+      else process.env.ZANA_TERMINAL_ID = prev;
+    }
+  });
+
+  it("passes an unassign call (no profileId/assigneeName) through to core", async () => {
+    const captured: unknown[] = [];
+    const callCore = (op: string, args: unknown) => {
+      captured.push({ op, args });
+      return Promise.resolve({ ok: true });
+    };
+
+    await handler({ ticketId: "t-9" }, { callCore });
+
+    expect((captured[0] as any).op).toBe("ticket_assign");
+    expect((captured[0] as any).args).toMatchObject({
+      ticketId: "t-9",
+      profileId: undefined,
+      assigneeName: undefined,
+    });
+  });
+});

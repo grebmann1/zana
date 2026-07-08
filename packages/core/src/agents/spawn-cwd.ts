@@ -42,6 +42,13 @@ export interface ResolveConfinedCwdInput {
   projectId?: string | null;
   /** The default confinement root (the daemon/session workspace). */
   workspace: string;
+  /**
+   * Allow auto-registering an external cwd as a new project if it passes safety checks.
+   * When true, a cwd outside the workspace will be registered in ~/.zana/projects.json
+   * and used as the confinement root (instead of being rejected).
+   * Default: false (preserve existing strict confinement).
+   */
+  allowExternalCwd?: boolean;
 }
 
 export type ResolveConfinedCwdResult = { cwd: string } | { error: string };
@@ -59,6 +66,66 @@ function canonicalize(p: string): string {
   }
 }
 
+// Sensitive directories that should never be auto-registered as projects.
+// Mirrors the host app's containment rules (see zana-command-center CLAUDE.md Rule 2).
+// IMPORTANT: These are exact path matches or parent directory checks, not prefixes.
+// For example, /var/log is sensitive, but /var/folders (macOS temp) is not.
+// Returns canonicalized (realpath'd) paths so comparisons work correctly on macOS
+// where /etc → /private/etc, /tmp → /private/tmp, etc.
+let _cachedSensitiveDirs: string[] | null = null;
+function getSensitiveDirs(): string[] {
+  if (_cachedSensitiveDirs) return _cachedSensitiveDirs;
+
+  const HOME = process.env.HOME || "/";
+  const raw = [
+    path.join(HOME, ".ssh"),
+    path.join(HOME, ".aws"),
+    path.join(HOME, ".zcc"),
+    path.join(HOME, ".zana"),
+    path.join(HOME, ".config"),
+    "/",
+    "/etc",
+    "/bin",
+    "/sbin",
+    "/usr/bin",
+    "/usr/sbin",
+    "/usr/lib",
+    "/var/log",
+    "/var/db",
+    "/var/root",
+    // Note: /tmp and /var/folders (macOS temp) are deliberately NOT blocked —
+    // they're legitimate locations for temporary workspaces and test directories.
+  ];
+
+  // Canonicalize each directory (resolves macOS symlinks like /etc → /private/etc)
+  _cachedSensitiveDirs = raw.map((p) => {
+    try {
+      return fs.realpathSync(p);
+    } catch {
+      // If realpath fails (dir doesn't exist), use the logical path
+      return path.resolve(p);
+    }
+  });
+
+  return _cachedSensitiveDirs;
+}
+
+// True when `candidate` is or sits inside a sensitive directory.
+function isSensitivePath(candidate: string): boolean {
+  const sensitiveList = getSensitiveDirs();
+  for (const sensitive of sensitiveList) {
+    // Special case: root directory "/" should only match itself, not all subdirectories
+    if (sensitive === "/") {
+      if (candidate === "/") return true;
+      continue;
+    }
+    if (candidate === sensitive) return true;
+    const withSep = sensitive.endsWith(path.sep) ? sensitive : sensitive + path.sep;
+    if (candidate.startsWith(withSep)) return true;
+  }
+  return false;
+}
+
 // True when `child` is the root itself or genuinely nested under it. Compares
 // canonicalized paths with a trailing separator so `/ws-evil` is not accepted
 // as inside `/ws`.
@@ -69,7 +136,7 @@ function isInside(root: string, child: string): boolean {
 }
 
 export function resolveConfinedCwd(input: ResolveConfinedCwdInput): ResolveConfinedCwdResult {
-  const { cwd, projectId, workspace } = input;
+  const { cwd, projectId, workspace, allowExternalCwd = false } = input;
 
   // Establish the confinement root. A projectId names a DIFFERENT registered
   // workspace; without one we confine to the caller's own workspace.
@@ -95,6 +162,50 @@ export function resolveConfinedCwd(input: ResolveConfinedCwdInput): ResolveConfi
   // Explicit cwd → must canonicalize to inside the root.
   const candidate = canonicalize(cwd);
   if (!isInside(root, candidate)) {
+    // If allowExternalCwd is enabled and no projectId was given, try to auto-register
+    // the external cwd as a new project (making it a valid confinement root).
+    if (allowExternalCwd && !projectId) {
+      // Safety checks before auto-registration:
+      // 1. Must exist on disk
+      if (!fs.existsSync(candidate)) {
+        return {
+          error: `cwd must be within the workspace (${root}); refusing non-existent external path "${cwd}" (resolves to ${candidate})`,
+        };
+      }
+      // 2. Must be a directory
+      const stat = fs.statSync(candidate);
+      if (!stat.isDirectory()) {
+        return {
+          error: `cwd must be within the workspace (${root}); refusing external file (not a directory) "${cwd}"`,
+        };
+      }
+      // 3. Must not be a sensitive system directory
+      if (isSensitivePath(candidate)) {
+        return {
+          error: `cwd must be within the workspace (${root}); refusing sensitive directory "${cwd}" (resolves to ${candidate})`,
+        };
+      }
+      // 4. Must be an absolute path (already guaranteed by canonicalize, but explicit)
+      if (!path.isAbsolute(candidate)) {
+        return {
+          error: `cwd must be within the workspace (${root}); refusing relative path "${cwd}"`,
+        };
+      }
+
+      // Passed all checks — register it as a project (idempotent, deduplicates by path).
+      try {
+        projectRegistry.importProject(candidate);
+        // importProject always succeeds (returns existing entry if already registered).
+        // Now use the candidate as the working directory.
+        return { cwd: candidate };
+      } catch (err: any) {
+        return {
+          error: `cwd must be within the workspace (${root}); failed to register external cwd "${cwd}": ${err.message}`,
+        };
+      }
+    }
+
+    // Strict confinement (original behavior)
     return {
       error:
         `cwd must be within ${projectId ? `project ${projectId}` : "the workspace"} ` +

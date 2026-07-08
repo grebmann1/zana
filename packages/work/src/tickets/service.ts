@@ -203,6 +203,65 @@ export function assignProfile(ticketId, profileId, assignedBy?) {
   return { ok: true, assigned: false, reason: "no_confident_profile" };
 }
 
+// Set or clear a ticket's assignee EXPLICITLY (the human-driven counterpart to
+// `assignProfile`, which is the auto-router's write-once helper). Unlike
+// `assignProfile` — which refuses to override an already-bound profile so
+// automation never stomps human intent — this is the deliberate reassignment
+// path a board/UI uses, so it always applies the requested state:
+//
+//   - profileId non-empty  → assign to that profile. assigneeName resolves from
+//                            the explicit `assigneeName` arg, else the profileId
+//                            itself; assigneeId is kept (or seeded from profileId
+//                            when previously null) so downstream `assigneeId`
+//                            filters keep working.
+//   - profileId empty AND assigneeName non-empty → free-text assign: set the
+//                            display name, clear the profile binding, keep any
+//                            existing assigneeId.
+//   - both empty           → UNASSIGN: clear all three fields.
+//
+// Appends an `assigned`/`unassigned` audit entry and emits `ticket:updated`.
+// Returns { ok, ticket } (or { error } when the ticket is missing).
+export function setAssignee(ticketId, { profileId, assigneeName } = {}, assignedBy?) {
+  const ticket = ticketStore.getTicket(ticketId);
+  if (!ticket) return { error: "ticket not found" };
+
+  const wantProfile = typeof profileId === "string" && profileId.length > 0;
+  const wantName = typeof assigneeName === "string" && assigneeName.length > 0;
+  const prevAssigneeName = ticket.assigneeName || null;
+
+  let action;
+  if (wantProfile) {
+    ticket.assigneeProfileId = profileId;
+    ticket.assigneeName = wantName ? assigneeName : profileId;
+    ticket.assigneeId = ticket.assigneeId || profileId;
+    action = "assigned";
+  } else if (wantName) {
+    ticket.assigneeProfileId = null;
+    ticket.assigneeName = assigneeName;
+    // assigneeId is left as-is (a free-text name doesn't imply an agent id).
+    action = "assigned";
+  } else {
+    ticket.assigneeProfileId = null;
+    ticket.assigneeName = null;
+    ticket.assigneeId = null;
+    action = "unassigned";
+  }
+
+  ticket.updatedAt = new Date().toISOString();
+  addAuditEntry(ticket, action, assignedBy || "system", {
+    profileId: ticket.assigneeProfileId,
+    assigneeName: ticket.assigneeName,
+    from: prevAssigneeName,
+  });
+  ticketStore.saveTicket(ticket);
+  _bus().emit("ticket:updated", {
+    ticketId,
+    fields: ["assigneeProfileId", "assigneeName", "assigneeId"],
+    updatedBy: assignedBy || "system",
+  });
+  return { ok: true, ticket };
+}
+
 // Escalate a ticket to the design-only lane: park it with the
 // `awaiting-decision` label (which the auto-implement rule skips), bind the
 // architect profile, and emit "ticket:escalated" so the watcher spawns a

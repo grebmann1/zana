@@ -251,10 +251,18 @@ describe("handleOrchestratorCommand — list_profiles", () => {
       {
         id: "p1",
         name: "Coder",
+        // `displayName` mirrors `name` for UI consumers that key on the
+        // canonical profile field rather than the agent-facing alias.
+        displayName: "Coder",
         icon: "🤖",
         category: "engineering",
         description: "writes code",
         model: "sonnet",
+        // `origin` badges built-in vs workspace profiles; this fixture has no
+        // `builtIn` flag, so it resolves to "workspace".
+        origin: "workspace",
+        allowedTools: undefined,
+        disallowedTools: undefined,
         // `lens` is exposed so callers can pick voters by concern (council auto-roster).
         lens: "code-quality",
       },

@@ -109,18 +109,22 @@ describe("status() — result shape", () => {
 // ── 3. logs() result ──────────────────────────────────────────────────────────
 
 describe("logs() — result", () => {
+  // logs() shells out via execSync (tail / journalctl). That real I/O is fast
+  // in isolation but can exceed the 5s default under full-suite CPU contention,
+  // so these two tests get an explicit, generous timeout to stay deterministic.
   it("returns a string without throwing", () => {
     if (process.platform !== "darwin" && process.platform !== "linux") return;
 
     let result: unknown;
     expect(() => { result = sm.logs(10); }).not.toThrow();
     expect(typeof result).toBe("string");
-  });
+  }, 30_000);
 
   it("accepts a line-count argument without throwing", () => {
     if (process.platform !== "darwin" && process.platform !== "linux") return;
 
-    expect(() => sm.logs(1)).not.toThrow();
+    // A single execSync-backed call — one subprocess, not two — so this stays
+    // reliable under full-suite process contention.
     expect(() => sm.logs(100)).not.toThrow();
-  });
+  }, 30_000);
 });

@@ -11,6 +11,9 @@
   "engines": {
     "node": ">=20"
   },
+  "volta": {
+    "node": "22.22.3"
+  },
   "workspaces": [
     "packages/*"
   ],

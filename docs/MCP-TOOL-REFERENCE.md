@@ -91,6 +91,7 @@ Looking for end-to-end examples instead of per-tool signatures? See [`RECIPES.md
 - [`zana_swarm_stop`](#zana_swarm_stop)
 - [`zana_team_status`](#zana_team_status)
 - [`zana_ticket_add_to_sprint`](#zana_ticket_add_to_sprint)
+- [`zana_ticket_assign`](#zana_ticket_assign)
 - [`zana_ticket_children`](#zana_ticket_children)
 - [`zana_ticket_claim`](#zana_ticket_claim)
 - [`zana_ticket_claim_next`](#zana_ticket_claim_next)
@@ -2570,8 +2571,27 @@ _No input parameters._
 ```
 
 **Source:**
-- MCP wrapper: `packages/mcp/src/registrations/tickets.ts:207`
+- MCP wrapper: `packages/mcp/src/registrations/tickets.ts:229`
 - Handler: `packages/work/src/tickets/service.ts:addTicketToSprint`
+
+---
+
+## zana_ticket_assign
+
+**Description:** Set or clear a ticket's assignee explicitly (the deliberate, human/board-driven reassignment path). Pass profileId to assign to an agent profile; pass assigneeName for a free-text assignee; pass neither to UNASSIGN. Unlike claiming, this does NOT force the assignee to the calling agent — it assigns to whoever you specify. Unlike the auto-router's bind, it always applies (it can reassign an already-assigned ticket).
+
+**Input:**
+
+| Field | Type | Required | Enum / Notes |
+|---|---|---|---|
+| assigneeName | string | no | Free-text display name for the assignee. When profileId is set this overrides the resolved display name; when profileId is empty this is a profile-less free-text assign. |
+| profileId | string | no | Agent profile id to assign to (e.g. 'architect'). Omit or pass empty string together with an empty assigneeName to unassign. |
+| ticketId | string | yes | Ticket ID to (re)assign |
+
+**Output shape:** TODO — not yet documented. Read the handler before guessing field names.
+
+**Source:**
+- MCP wrapper: `packages/mcp/src/registrations/tickets.ts:154`
 
 ---
 
@@ -2588,7 +2608,7 @@ _No input parameters._
 **Output shape:** TODO — not yet documented. Read the handler before guessing field names.
 
 **Source:**
-- MCP wrapper: `packages/mcp/src/registrations/tickets.ts:229`
+- MCP wrapper: `packages/mcp/src/registrations/tickets.ts:251`
 
 ---
 
@@ -3063,7 +3083,7 @@ _No input parameters._
 **Output shape:** TODO — not yet documented. Read the handler before guessing field names.
 
 **Source:**
-- MCP wrapper: `packages/mcp/src/registrations/tickets.ts:239`
+- MCP wrapper: `packages/mcp/src/registrations/tickets.ts:261`
 
 ---
 
@@ -3082,7 +3102,7 @@ _No input parameters._
 **Output shape:** TODO — not yet documented. Read the handler before guessing field names.
 
 **Source:**
-- MCP wrapper: `packages/mcp/src/registrations/tickets.ts:253`
+- MCP wrapper: `packages/mcp/src/registrations/tickets.ts:275`
 
 ---
 
@@ -3099,7 +3119,7 @@ _No input parameters._
 **Output shape:** TODO — not yet documented. Read the handler before guessing field names.
 
 **Source:**
-- MCP wrapper: `packages/mcp/src/registrations/tickets.ts:219`
+- MCP wrapper: `packages/mcp/src/registrations/tickets.ts:241`
 
 ---
 
@@ -3162,7 +3182,7 @@ _No input parameters._
 ```
 
 **Source:**
-- MCP wrapper: `packages/mcp/src/registrations/tickets.ts:154`
+- MCP wrapper: `packages/mcp/src/registrations/tickets.ts:176`
 - Handler: `packages/core/src/agents/manager.ts case 'ticket_update'`
 
 **Common pitfalls:**
@@ -3252,7 +3272,7 @@ _No input parameters._
 **Output shape:** TODO — not yet documented. Read the handler before guessing field names.
 
 **Source:**
-- MCP wrapper: `packages/mcp/src/registrations/tickets.ts:189`
+- MCP wrapper: `packages/mcp/src/registrations/tickets.ts:211`
 
 ---
 

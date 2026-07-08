@@ -5,6 +5,29 @@ const path = require("node:path");
 const fs = require("node:fs");
 const os = require("node:os");
 
+// ABI compatibility check — better-sqlite3 v11 ships a prebuilt .node binary for
+// ABI 127 (Node 22). Fail loudly if running under an incompatible Node version.
+const EXPECTED_NODE_MAJOR = 22;
+const EXPECTED_ABI = 127;
+const currentNodeMajor = parseInt(process.versions.node.split('.')[0], 10);
+const currentABI = parseInt(process.versions.modules, 10);
+
+if (currentNodeMajor !== EXPECTED_NODE_MAJOR || currentABI !== EXPECTED_ABI) {
+  console.error(
+    `\x1b[31m[zana-daemon] FATAL: Node version mismatch\x1b[0m\n` +
+    `  Expected: Node ${EXPECTED_NODE_MAJOR} (ABI ${EXPECTED_ABI})\n` +
+    `  Detected: Node ${currentNodeMajor} (ABI ${currentABI})\n` +
+    `\n` +
+    `The daemon requires Node ${EXPECTED_NODE_MAJOR} because better-sqlite3 v11 ships a\n` +
+    `prebuilt native binary compiled for ABI ${EXPECTED_ABI}. Running under a different\n` +
+    `Node version causes MODULE_VERSION mismatch errors.\n` +
+    `\n` +
+    `Fix: Install volta (https://volta.sh) and run 'volta pin node@22' in the workspace,\n` +
+    `     or use nvm to switch to Node 22 before starting the daemon.\n`
+  );
+  process.exit(4);
+}
+
 const args = process.argv.slice(2);
 
 const HELP = `Usage: zana-daemon [options] [command]

@@ -92,6 +92,46 @@ describe("buildTemplateContext", () => {
     expect(ctx.oldStatus).toBeNull();
     expect(ctx.updatedBy).toBe("system");
   });
+
+  describe("workRefSummary", () => {
+    it("summarises a full workRef as branch, worktree, and commits", () => {
+      const ctx = buildTemplateContext("ticket:statusChanged", {}, {
+        ...baseTicket,
+        workRef: { branch: "feat/x", worktree: "/wt/x", commitRange: "a1..b2" },
+      });
+      expect(ctx.workRefSummary).toBe("branch feat/x, worktree /wt/x, commits a1..b2");
+    });
+
+    it("includes only the fields present in a partial workRef", () => {
+      const ctx = buildTemplateContext("ticket:statusChanged", {}, {
+        ...baseTicket,
+        workRef: { branch: "feat/y" },
+      });
+      expect(ctx.workRefSummary).toBe("branch feat/y");
+    });
+
+    it("reports 'recorded but empty' for an empty workRef object", () => {
+      const ctx = buildTemplateContext("ticket:statusChanged", {}, {
+        ...baseTicket,
+        workRef: {},
+      });
+      expect(ctx.workRefSummary).toBe("recorded but empty");
+    });
+
+    it("emits the INCONCLUSIVE-guidance sentinel when no workRef is recorded", () => {
+      const ctx = buildTemplateContext("ticket:statusChanged", {}, baseTicket);
+      expect(ctx.workRefSummary).toContain("not recorded");
+      expect(ctx.workRefSummary).toContain("INCONCLUSIVE");
+    });
+
+    it("treats a non-object workRef as not recorded", () => {
+      const ctx = buildTemplateContext("ticket:statusChanged", {}, {
+        ...baseTicket,
+        workRef: "feat/z",
+      });
+      expect(ctx.workRefSummary).toContain("not recorded");
+    });
+  });
 });
 
 describe("renderTemplate", () => {
