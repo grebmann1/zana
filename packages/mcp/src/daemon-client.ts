@@ -72,6 +72,11 @@ export class DaemonUnreachableError extends Error {
   constructor(msg: string) { super(msg); this.name = "DaemonUnreachableError"; }
 }
 
+// Cap the wait for a forwarded lifecycle call. The daemon is local (127.0.0.1)
+// and these are cheap registry ops, so a generous ceiling still catches a hung
+// daemon without falsely aborting a healthy-but-busy one.
+const HTTP_TIMEOUT_MS = 30_000;
+
 async function httpJson(
   method: string,
   apiPort: number,
@@ -94,9 +99,17 @@ async function httpJson(
         ...(body !== undefined ? { "content-type": "application/json" } : {}),
       },
       body: body !== undefined ? JSON.stringify(body) : undefined,
+      // Bound the wait: a daemon that accepts the connection but never responds
+      // (CPU-saturated, deadlocked) would otherwise hang the tool call forever
+      // with no way to abort. On timeout, AbortSignal makes fetch reject → we
+      // classify it as unreachable and the caller falls back to in-process core.
+      signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
     });
   } catch (err: any) {
-    throw new DaemonUnreachableError(`daemon connect failed: ${err?.message || err}`);
+    const reason = err?.name === "TimeoutError"
+      ? `daemon timed out after ${HTTP_TIMEOUT_MS}ms`
+      : `daemon connect failed: ${err?.message || err}`;
+    throw new DaemonUnreachableError(reason);
   }
   if (res.status === 401 || res.status === 403) {
     throw new DaemonAuthError(`daemon rejected auth (${res.status}) — token mismatch`);

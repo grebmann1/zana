@@ -9,6 +9,7 @@ const {
   writeClaudeSettings,
   ensureMcpServer,
   ensureStatusLine,
+  SettingsParseError,
 } = require("../src/claude-settings.ts");
 
 function tmpSettings(): string {
@@ -34,6 +35,12 @@ describe("readClaudeSettings", () => {
     const p = tmpSettings();
     fs.writeFileSync(p, JSON.stringify({ mcpServers: { zana: { cmd: "node" } } }));
     expect(readClaudeSettings(p)).toEqual({ mcpServers: { zana: { cmd: "node" } } });
+  });
+
+  it("throws a SettingsParseError on invalid JSON (rather than a bare SyntaxError)", () => {
+    const p = tmpSettings();
+    fs.writeFileSync(p, '{ "mcpServers": { "zana": }'); // trailing garbage
+    expect(() => readClaudeSettings(p)).toThrow(SettingsParseError);
   });
 });
 
@@ -107,6 +114,49 @@ describe("ensureMcpServer", () => {
     const result = ensureMcpServer({ serverConfig: cfg, settingsPath: p, overwrite: true });
     expect(result.status).toBe("updated");
     expect(JSON.parse(fs.readFileSync(p, "utf8")).mcpServers.zana).toEqual(cfg);
+  });
+
+  it("registers the server even when settings.json is corrupt JSON (no silent skip)", () => {
+    const p = tmpSettings();
+    fs.writeFileSync(p, "{ this is not json ]");
+    const result = ensureMcpServer({ serverConfig: { command: "node" }, settingsPath: p });
+    expect(result.status).toBe("added");
+    // File is now valid JSON with the server registered.
+    const saved = JSON.parse(fs.readFileSync(p, "utf8"));
+    expect(saved.mcpServers.zana.command).toBe("node");
+  });
+
+  it("preserves a user's per-server env across a repair (does not clobber ZANA_WORKSPACE)", () => {
+    const p = tmpSettings();
+    writeClaudeSettings(
+      { mcpServers: { zana: { command: "node", args: ["old.js"], env: { ZANA_WORKSPACE: "/my/project" } } } },
+      p,
+    );
+    // Simulate an upgrade: new config has no env field, path changed.
+    const result = ensureMcpServer({
+      serverConfig: { command: "node", args: ["new.js"] },
+      settingsPath: p,
+      repairIfDifferent: true,
+    });
+    expect(result.status).toBe("updated");
+    const saved = JSON.parse(fs.readFileSync(p, "utf8")).mcpServers.zana;
+    expect(saved.args).toEqual(["new.js"]);
+    expect(saved.env).toEqual({ ZANA_WORKSPACE: "/my/project" }); // preserved
+  });
+
+  it("does not override an env explicitly provided by the caller", () => {
+    const p = tmpSettings();
+    writeClaudeSettings(
+      { mcpServers: { zana: { command: "node", env: { ZANA_WORKSPACE: "/old" } } } },
+      p,
+    );
+    const result = ensureMcpServer({
+      serverConfig: { command: "node", env: { ZANA_WORKSPACE: "/new" } },
+      settingsPath: p,
+      repairIfDifferent: true,
+    });
+    expect(result.status).toBe("updated");
+    expect(JSON.parse(fs.readFileSync(p, "utf8")).mcpServers.zana.env).toEqual({ ZANA_WORKSPACE: "/new" });
   });
 
   it("removes legacy keys listed in migrateFrom", () => {

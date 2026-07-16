@@ -28,6 +28,18 @@ console.log = (...args: any[]) => {
   }
 };
 
+// Crash safety: a throw on an async path that is NOT a tool call (a core timer,
+// the registry heartbeat interval, an unhandled promise) has nothing to catch
+// it and would take the whole stdio server down for the rest of the session.
+// Log and keep serving — do NOT exit(1), which would kill the transport. The
+// tool-call path has its own try/catch; this is the backstop for everything else.
+process.on("uncaughtException", (err: any) => {
+  process.stderr.write(`[zana-mcp] uncaughtException (kept alive): ${err?.stack || err}\n`);
+});
+process.on("unhandledRejection", (reason: any) => {
+  process.stderr.write(`[zana-mcp] unhandledRejection (kept alive): ${reason?.stack || reason}\n`);
+});
+
 const MCP_MAX_BUFFER_BYTES = 10 * 1024 * 1024; // 10 MB stdin buffer cap
 
 if (!process.env.ZANA_TERMINAL_ID) {
@@ -41,6 +53,13 @@ if (!process.env.ZANA_TERMINAL_ID) {
 // --- In-process core (always boots — no daemon needed) ---
 let localDaemon: any = null;
 let bootstrapPromise: Promise<void> | null = null;
+// Boot-failure backoff: without a cap, a persistent boot failure (unwritable
+// workspace, sqlite ABI mismatch) turns every tool call into a fresh coreInit()
+// retry — a thundering herd with no ceiling. Count failures, refuse quickly
+// once we've clearly given up, and gate re-attempts behind a growing delay.
+let bootFailures = 0;
+let nextBootAllowedAt = 0;
+const MAX_BOOT_RETRIES = 5;
 
 function getProjectInitModule() {
   // Reach project-init via the package root (core exposes it as `project.init`),
@@ -52,6 +71,17 @@ function getProjectInitModule() {
 async function ensureDaemonRunning(): Promise<void> {
   if (localDaemon) return;
   if (bootstrapPromise) return bootstrapPromise;
+
+  // Give up cleanly after repeated failures rather than retrying forever.
+  if (bootFailures >= MAX_BOOT_RETRIES) {
+    throw new Error(
+      `core failed to boot ${bootFailures} times — giving up. Check the workspace is writable and dependencies are installed (see earlier stderr for the underlying error).`,
+    );
+  }
+  // Back off between attempts so a burst of tool calls can't hammer coreInit().
+  if (nextBootAllowedAt && Date.now() < nextBootAllowedAt) {
+    throw new Error("core boot backing off after a recent failure — retry shortly.");
+  }
 
   bootstrapPromise = (async () => {
     // Workspace resolution — tenant isolation depends on this. Prefer an
@@ -88,8 +118,14 @@ async function ensureDaemonRunning(): Promise<void> {
     process.stderr.write(
       `[zana-mcp] ready — id: ${localDaemon.daemonId} port: ${localDaemon.hookServerHandle?.port || "none"}\n`,
     );
+    bootFailures = 0;
+    nextBootAllowedAt = 0;
   })().catch((err) => {
     bootstrapPromise = null;
+    bootFailures++;
+    // Exponential-ish backoff capped at 30s: 1s, 2s, 4s, 8s, 16s, 30s…
+    const delayMs = Math.min(30_000, 1_000 * 2 ** (bootFailures - 1));
+    nextBootAllowedAt = Date.now() + delayMs;
     throw err;
   });
 
@@ -277,11 +313,15 @@ async function handleMessage(msg: any) {
 
   switch (method) {
     case "initialize":
-      sendResponse(id, {
-        protocolVersion: "2024-11-05",
-        capabilities: { tools: {} },
-        serverInfo: { name: "zana", version: "0.1.0" },
-      });
+      try {
+        sendResponse(id, {
+          protocolVersion: "2024-11-05",
+          capabilities: { tools: {} },
+          serverInfo: { name: "zana", version: "0.1.0" },
+        });
+      } catch (err: any) {
+        sendError(id, -32603, `Internal error during initialize: ${err?.message || err}`);
+      }
       break;
 
     case "notifications/initialized":
@@ -290,7 +330,14 @@ async function handleMessage(msg: any) {
 
     case "tools/list":
       if (!initialized) { sendError(id, -32002, "Server not yet initialized"); break; }
-      sendResponse(id, { tools: getAllTools() });
+      // getAllTools() aggregates module/skill-contributed schemas; a throw here
+      // (throwing getter, registry error) must still yield a response or the
+      // client hangs forever waiting on this id.
+      try {
+        sendResponse(id, { tools: getAllTools() });
+      } catch (err: any) {
+        sendError(id, -32603, `Internal error building tool list: ${err?.message || err}`);
+      }
       break;
 
     case "tools/call": {
@@ -340,8 +387,23 @@ process.stdin.on("data", (chunk: string) => {
   stdinBuffer += chunk;
 
   if (stdinBuffer.length > MCP_MAX_BUFFER_BYTES) {
-    sendError(null, -32700, "Buffer overflow: stdin buffer exceeded 10 MB limit");
-    stdinBuffer = "";
+    // Drop ONLY the oversized message, not the whole buffer. Clearing the
+    // buffer would leave the read head mid-message: the next indexOf("\n")
+    // would land inside the discarded blob and permanently desync JSON-RPC
+    // framing for the rest of the session. If a full line is present, discard
+    // up to it (and reply for that id when parseable); otherwise there is no
+    // message boundary yet — drop the partial and resync at the next newline.
+    const nlIdx = stdinBuffer.indexOf("\n");
+    if (nlIdx !== -1) {
+      const line = stdinBuffer.slice(0, nlIdx).trim();
+      stdinBuffer = stdinBuffer.slice(nlIdx + 1);
+      let msgId: any = null;
+      try { msgId = JSON.parse(line)?.id ?? null; } catch {}
+      sendError(msgId, -32700, "Message too large: exceeded 10 MB limit");
+    } else {
+      sendError(null, -32700, "Buffer overflow before message boundary; discarding partial input");
+      stdinBuffer = "";
+    }
     return;
   }
 
@@ -351,19 +413,26 @@ process.stdin.on("data", (chunk: string) => {
     stdinBuffer = stdinBuffer.slice(newlineIdx + 1);
     if (!line) continue;
 
+    let msg: any;
     try {
-      const msg = JSON.parse(line);
-      handleMessage(msg).catch((err) => {
-        process.stderr.write(`[zana-mcp] unhandled tool error: ${err.message}\n`);
-      });
+      msg = JSON.parse(line);
     } catch (err: any) {
+      // Malformed JSON: reply with a parse error (JSON-RPC 2.0 §5.1) rather
+      // than silently dropping the line, and keep processing the rest.
       process.stderr.write(`[zana-mcp] parse error: ${err.message}\n`);
+      sendError(null, -32700, `Parse error: ${err.message}`);
+      continue;
     }
+    handleMessage(msg).catch((err) => {
+      process.stderr.write(`[zana-mcp] unhandled tool error: ${err.message}\n`);
+    });
   }
 });
 
-process.stdin.on("end", () => {
-  if (localDaemon) localDaemon.shutdown();
+process.stdin.on("end", async () => {
+  if (localDaemon) {
+    try { await localDaemon.shutdown(); } catch {}
+  }
   process.exit(0);
 });
 
@@ -372,11 +441,18 @@ ensureDaemonRunning().catch((err) => {
   process.stderr.write(`[zana-mcp] bootstrap error: ${err.message}\n`);
 });
 
-process.on("SIGTERM", () => {
-  if (localDaemon) localDaemon.shutdown();
+// core.shutdown() is async — it awaits moduleLoader.shutdown() BEFORE it
+// deregisters from the daemon registry and flushes state. A synchronous
+// process.exit() kills the event loop at that await, so the registry entry
+// is never cleaned (stale ~/.zana/daemons/*.json accumulate) and pending
+// checkpoint/event-log flushes are dropped. Await it before exiting.
+async function gracefulExit() {
+  if (localDaemon) {
+    try { await localDaemon.shutdown(); } catch (err: any) {
+      process.stderr.write(`[zana-mcp] shutdown error: ${err?.message || err}\n`);
+    }
+  }
   process.exit(0);
-});
-process.on("SIGINT", () => {
-  if (localDaemon) localDaemon.shutdown();
-  process.exit(0);
-});
+}
+process.on("SIGTERM", gracefulExit);
+process.on("SIGINT", gracefulExit);

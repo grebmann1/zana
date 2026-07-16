@@ -57,6 +57,13 @@ export function collectHandlers(): Record<string, ToolHandler> {
   const out: Record<string, ToolHandler> = {};
   for (const domain of ALL_DOMAINS) {
     for (const [name, handler] of Object.entries(domain.handlers)) {
+      // A silent last-writer-wins overwrite means a duplicate tool name across
+      // domains would shadow the earlier handler with no signal. That is always
+      // a build-time authoring bug — fail loudly at module load rather than
+      // shipping a surface where one tool never dispatches.
+      if (out[name]) {
+        throw new Error(`duplicate MCP tool handler across domains: '${name}'`);
+      }
       out[name] = handler;
     }
   }

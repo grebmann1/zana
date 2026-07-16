@@ -491,7 +491,10 @@ async function main() {
     }
   }
 
-  function shutdown() {
+  let shuttingDown = false;
+  async function shutdown() {
+    if (shuttingDown) return;
+    shuttingDown = true;
     console.log(`\n\x1b[33m[zana-daemon]\x1b[0m shutting down...`);
     const agents = hive.agentManager.listAgents();
     for (const agent of agents) {
@@ -499,7 +502,12 @@ async function main() {
         hive.agentManager.killAgent(agent.id);
       }
     }
-    hive.shutdown();
+    // hive.shutdown() is async — it deregisters from the daemon registry and
+    // flushes state after an internal await. Await it so a clean exit actually
+    // cleans up rather than being truncated by process.exit().
+    try { await hive.shutdown(); } catch (err: any) {
+      console.error(`[zana-daemon] shutdown error: ${err?.message || err}`);
+    }
     try { fs.unlinkSync(pidFile); } catch {}
     process.exit(0);
   }
