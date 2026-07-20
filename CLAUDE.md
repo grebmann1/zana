@@ -175,11 +175,11 @@ into native `Agent`+`SendMessage` calls (no daemon round-trip).
 
 Rows tagged **daemon-only** are surfaced by default — the daemon path is
 first-class (see ADR `docs/decisions/0005`). The default `npx -y @zana-ai/mcp`
-install registers the 91 non-swarm tools. Set `ZANA_DAEMON_TOOLS=0` in the MCP
-server env for the lean native-only surface (67 tools — the 91 default minus the
-24 daemon-gated), where these flows are covered by `Agent`+`SendMessage` and the
+install registers the 105 non-swarm tools. Set `ZANA_DAEMON_TOOLS=0` in the MCP
+server env for the lean native-only surface (78 tools — the 105 default minus the
+27 daemon-gated), where these flows are covered by `Agent`+`SendMessage` and the
 slash commands. `ZANA_MASTER_MODE=true` adds the 6 swarm tools on top (still
-opt-in — multi-daemon / headless only), for 97 in all. These counts drift with
+opt-in — multi-daemon / headless only), for 111 in all. These counts drift with
 every release; the authoritative, generated list is `docs/MCP-TOOL-REFERENCE.md`
 (via `npm run docs:mcp-ref`) — trust it over any hand-written number here.
 
@@ -229,7 +229,7 @@ Schema doc: `plugins/zana/loop/skills/scheduler/SKILL.md`.
   0006 MCP→daemon agent-registry forwarding, 0007 profile model tiering, 0008
   ticket-automation pipeline, 0009 freeze swarm/GOAP/vector-memory, 0010
   contracts base layer, 0011 ticket epics/timeline/checkpoint/recovery, 0012
-  optional Claude-subagent team execution strategy). See
-  `docs/decisions/README.md` for the index.
+  optional Claude-subagent team execution strategy, 0013 headless-worker-filesystem-sandbox).
+  See `docs/decisions/README.md` for the index.
   Read them before changing an invariant; add a new ADR when you make a decision
   a future reader would question.

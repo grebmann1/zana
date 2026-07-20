@@ -14,10 +14,9 @@ this is the only package you need to install.
 npm install -g @zana-ai/mcp
 ```
 
-This installs two binaries on your PATH:
-
-- `zana` — top-level CLI dispatcher (`zana --help`)
-- `zana-daemon` — long-lived process serving the MCP tools
+This installs the `zana-mcp-server` binary on your PATH. The top-level
+`zana` CLI is installed separately via `npm install -g zana` (from the
+root workspace package); `zana-daemon` is exported by `@zana-ai/core`.
 
 ## Register with Claude Code
 
@@ -84,7 +83,7 @@ available. Discover them with:
 
 ## Tool surface
 
-96 tools across these domains (see
+114 tools across these domains (see
 [`docs/MCP-TOOL-REFERENCE.md`](../../docs/MCP-TOOL-REFERENCE.md) for the
 full schema reference):
 

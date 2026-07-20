@@ -18,8 +18,8 @@ npm install @zana-ai/intelligence
 | File | What |
 |---|---|
 | `task-router.ts` | Chooses the best profile for an incoming task — used by `/zana` and `zana_route_task` |
-| `goap-planner.ts` | Goal-Oriented Action Planning — backs `/zana:autopilot` |
-| `vector-memory.ts` | Embeddings-backed fuzzy K/V (`zana_memory_store` / `zana_memory_search`) |
+| `goap-planner.ts` | Goal-Oriented Action Planning — backs `/zana:autopilot`. FROZEN (ADR 0009), gated by `ZANA_PLANNER_EXPERIMENTAL=1`. |
+| `vector-memory.ts` | Embeddings-backed fuzzy K/V (`zana_memory_store` / `zana_memory_search`). FROZEN (ADR 0009), gated by `ZANA_MEMORY_EXPERIMENTAL=1`. |
 | `background-workers.ts` | Daemon-managed background loops |
 
 ## Public surface

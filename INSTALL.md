@@ -184,7 +184,7 @@ Verify:
 
 ```bash
 claude plugin details zana@zana-marketplace
-# Commands: 28 (zana, status, memory, trust, version, update,
+# Commands: 29 (zana, status, memory, trust, version, update,
 #               team {.,save,delete,list,status,stop},
 #               ticket {.,list,complete},
 #               autopilot {.,discover,list,status,cancel},
