@@ -259,6 +259,19 @@ export const tickets: ToolDomain = {
       },
     },
     {
+      name: "zana_ticket_delete",
+      description:
+        "Delete a ticket. Refuses if the ticket has child tickets unless cascade:true is passed, in which case all descendants are deleted too. Returns { ok:true, deleted:[...ids] } on success, or { ok:false, error } when children exist and cascade was not set.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          ticketId: { type: "string", description: "Ticket ID to delete" },
+          cascade: { type: "boolean", description: "Delete all descendant tickets too (required when the ticket has children)" },
+        },
+        required: ["ticketId"],
+      },
+    },
+    {
       name: "zana_ticket_request_human",
       description:
         "Raise a human checkpoint on a ticket: park it (it stops auto-implementing) and emit a 'needs human' signal so a human is proactively alerted. Use when a decision, approval, or judgement is required before automation can safely continue. Idempotent.",
@@ -446,6 +459,8 @@ export const tickets: ToolDomain = {
         parentId: t.parentId,
       }));
     },
+    zana_ticket_delete: (args, { callCore }) =>
+      callCore("ticket_delete", { ticketId: args.ticketId, cascade: args.cascade }),
     zana_ticket_request_human: (args, { callCore }) =>
       callCore("ticket_request_human", {
         ticketId: args.ticketId,

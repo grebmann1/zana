@@ -66,6 +66,71 @@ export const checkpoints: ToolDomain = {
         required: ["checkpointId"],
       },
     },
+    {
+      name: "zana_checkpoint_update",
+      description:
+        "Patch mutable fields on an existing checkpoint (e.g. status). Immutable identity/type fields (id, kind, createdAt) are ignored if supplied. Returns the merged checkpoint, or { error } if not found.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          checkpointId: { type: "string", description: "Checkpoint ID to update" },
+          updates: {
+            type: "object",
+            description: "Fields to merge into the checkpoint. id/kind/createdAt are protected and cannot be changed.",
+          },
+        },
+        required: ["checkpointId", "updates"],
+      },
+    },
+    {
+      name: "zana_checkpoint_add_completed_agent",
+      description:
+        "Append a completed-agent record to a checkpoint and remove any matching pending entry. Returns the updated checkpoint, or { error } if not found.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          checkpointId: { type: "string", description: "Checkpoint ID to append to" },
+          agentData: {
+            type: "object",
+            description: "Completed agent record",
+            properties: {
+              agentId: { type: "string" },
+              profileId: { type: "string" },
+              profileName: { type: "string" },
+              prompt: { type: "string" },
+              result: { type: "string" },
+              exitCode: { type: "number" },
+            },
+            required: ["agentId", "profileId"],
+          },
+        },
+        required: ["checkpointId", "agentData"],
+      },
+    },
+    {
+      name: "zana_checkpoint_add_pending_agent",
+      description:
+        "Append a pending-agent record (an agent still to run) to a checkpoint. Returns the updated checkpoint, or { error } if not found.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          checkpointId: { type: "string", description: "Checkpoint ID to append to" },
+          agentData: {
+            type: "object",
+            description: "Pending agent record",
+            properties: {
+              agentId: { type: "string" },
+              profileId: { type: "string" },
+              prompt: { type: "string" },
+              parentAgentId: { type: "string" },
+              dependencies: { type: "array", items: { type: "string" } },
+            },
+            required: ["profileId", "prompt"],
+          },
+        },
+        required: ["checkpointId", "agentData"],
+      },
+    },
   ],
 
   handlers: {
@@ -81,5 +146,17 @@ export const checkpoints: ToolDomain = {
       callCore("checkpoint_get", { checkpointId: args.checkpointId }),
     zana_checkpoint_resume: (args, { callCore }) =>
       callCore("checkpoint_resume", { checkpointId: args.checkpointId }),
+    zana_checkpoint_update: (args, { callCore }) =>
+      callCore("checkpoint_update", { checkpointId: args.checkpointId, updates: args.updates }),
+    zana_checkpoint_add_completed_agent: (args, { callCore }) =>
+      callCore("checkpoint_add_completed_agent", {
+        checkpointId: args.checkpointId,
+        agentData: args.agentData,
+      }),
+    zana_checkpoint_add_pending_agent: (args, { callCore }) =>
+      callCore("checkpoint_add_pending_agent", {
+        checkpointId: args.checkpointId,
+        agentData: args.agentData,
+      }),
   },
 };

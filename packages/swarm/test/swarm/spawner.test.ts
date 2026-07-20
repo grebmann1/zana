@@ -12,6 +12,7 @@ import {
   stopSubDaemon,
   instructSubDaemon,
   updateHeartbeat,
+  getSubDaemonAgents,
   onChange,
 } from "@zana-ai/swarm/src/swarm/spawner.ts";
 
@@ -57,6 +58,14 @@ describe("spawner — instructSubDaemon with unknown id", async () => {
 describe("spawner — updateHeartbeat with unknown id", () => {
   it("is a no-op and does not throw for an unregistered daemonId", () => {
     expect(() => updateHeartbeat("ghost-daemon")).not.toThrow();
+  });
+});
+
+describe("spawner — getSubDaemonAgents with unknown id", () => {
+  it("resolves to an empty array for an unregistered daemonId (no HTTP call)", async () => {
+    // Unknown id ⇒ subDaemons.get() is undefined ⇒ early `return []` before any
+    // getFromSubDaemon network call, so this is fully deterministic offline.
+    await expect(getSubDaemonAgents("no-such-daemon-xyz")).resolves.toEqual([]);
   });
 });
 

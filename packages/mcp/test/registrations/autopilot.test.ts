@@ -15,6 +15,7 @@
 
 import { describe, it, expect } from "vitest";
 import { autopilot } from "../../src/registrations/autopilot.ts";
+import { DAEMON_GATED_TOOL_NAMES } from "../../src/gating.ts";
 
 // ─── helpers ─────────────────────────────────────────────────────────────────
 
@@ -62,6 +63,20 @@ describe("autopilot tool definitions", () => {
       expect(tool.description.length).toBeGreaterThan(0);
     }
   });
+
+  it("zana_autopilot_goal_driven's steps items require both prompt and profile", () => {
+    // The nested schema is the agent-facing contract: each step spawns one
+    // agent, and the loop needs both a prompt to run and a profile to run it
+    // as. A regression that dropped the nested `required` (or the item props)
+    // would let malformed steps through the tool boundary, so pin it directly.
+    const def = autopilot.tools.find((t) => t.name === "zana_autopilot_goal_driven")!;
+    const steps = def.inputSchema.properties.steps;
+    expect(steps.type).toBe("array");
+    expect(steps.items.type).toBe("object");
+    expect(steps.items.required).toEqual(expect.arrayContaining(["prompt", "profile"]));
+    expect(steps.items.properties.prompt.type).toBe("string");
+    expect(steps.items.properties.profile.type).toBe("string");
+  });
 });
 
 // ─── module-not-available guard ───────────────────────────────────────────────
@@ -93,4 +108,22 @@ describe("handlers when autopilot module is unavailable", () => {
   });
 });
 
+// ─── daemon-gating invariant ──────────────────────────────────────────────────
+// Autopilot is a daemon-only flow (covered natively by /zana:autopilot), so
+// EVERY tool this domain declares must be listed in DAEMON_GATED_TOOL_NAMES.
+// Otherwise a newly-added autopilot tool would leak into the lean native
+// surface (ZANA_DAEMON_TOOLS=0) — both hidden from tools/list and rejected at
+// tools/call time. This cross-module drift is invisible to autopilot.ts's own
+// unit tests and to gating.ts's self-consistency checks, so pin it here.
+
+describe("autopilot tools are all daemon-gated", () => {
+  it("every autopilot tool name is present in DAEMON_GATED_TOOL_NAMES", () => {
+    for (const tool of autopilot.tools) {
+      expect(
+        DAEMON_GATED_TOOL_NAMES.has(tool.name),
+        `autopilot tool "${tool.name}" must be daemon-gated so it does not leak into the native surface`,
+      ).toBe(true);
+    }
+  });
+});
 

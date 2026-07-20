@@ -26,6 +26,7 @@ import {
   deliberationStatusHandler,
   deliberationListHandler,
   deliberationOverrideHandler,
+  deliberationNudgeHandler,
   type DeliberateDeps,
 } from "../../src/tools/deliberate.ts";
 
@@ -559,6 +560,25 @@ describe("zana_deliberate MCP tool family (T9)", () => {
     }
   });
 
+  it("zana_deliberation_list collapses whitespace and truncates a long question to 140 chars with an ellipsis", async () => {
+    // The list view shows a question SNIPPET — full text lives in _status. The
+    // shaping (collapse all runs of whitespace to a single space, then cap at
+    // Q_MAX=140 with a single-codepoint ellipsis) keeps a list of many
+    // deliberations from overrunning chat output. Every other list test uses a
+    // short question, so this truncation/collapse path is otherwise unexercised.
+    const messyQ = "alpha   beta\n\ngamma\tdelta " + "x".repeat(200);
+    const d = run.propose({ question: messyQ, voters: [{ profileId: "a" }], promptSnapshot: "p" });
+
+    const summary = deliberationListHandler({}).find((x: any) => x.id === d.id);
+    expect(summary).toBeDefined();
+    // 139 kept chars + the U+2026 ellipsis codepoint = 140.
+    expect(summary.question).toHaveLength(140);
+    expect(summary.question.endsWith("…")).toBe(true);
+    // All interior whitespace runs (spaces, newlines, tabs) collapse to one space.
+    expect(summary.question.startsWith("alpha beta gamma delta ")).toBe(true);
+    expect(summary.question).not.toMatch(/\s{2}|\n|\t/);
+  });
+
   // ──────────────────────────────────────────────────────────────────────────
   // 8. override — stamps reasonHash and lands the deliberation on SETTLED
   // ──────────────────────────────────────────────────────────────────────────
@@ -604,5 +624,54 @@ describe("zana_deliberate MCP tool family (T9)", () => {
       decision: "approve",
       reason: "",
     })).toThrow(/reason is required/);
+  });
+
+  it("zana_deliberation_override stamps an explicit humanId (not the 'human' default)", () => {
+    // `humanId: args.humanId || "human"` — the happy path above omits humanId
+    // and exercises only the "human" default (RHS). This pins the LHS: an
+    // override recorded under a named human must be attributed to THAT id in
+    // the audit trail, never silently collapsed to "human". Misattributing who
+    // approved an escalated decision is a governance/audit bug.
+    const d = run.propose({
+      question: "who approved?",
+      voters: [{ profileId: "a" }],
+      promptSnapshot: "p",
+    });
+    run.transition(d.id, "ESCALATED", { escalationReason: "explicit" });
+
+    const updated = deliberationOverrideHandler({
+      deliberationId: d.id,
+      decision: "reject",
+      reason: "Rejected by name.",
+      humanId: "cto-jordan",
+    });
+
+    expect(updated.state).toBe("SETTLED");
+    expect(updated.override.decision).toBe("reject");
+    expect(updated.override.humanId).toBe("cto-jordan");
+  });
+
+  it("zana_deliberation_nudge rejects a nudge for a deliberation that is not paused for one (guards precede the re-drive)", async () => {
+    // deliberationNudgeHandler re-drives the whole orchestration loop
+    // (runDeliberation) once its preconditions pass — so its three guards at
+    // deliberate.ts:937-948 are the gate that stops a spurious nudge from
+    // kicking off a fresh voter round. The "is not awaiting a nudge" guard is
+    // the substantive one: a freshly-proposed (or any non-paused) deliberation
+    // has no `awaitingNudge`, and nudging it must throw rather than silently
+    // re-drive a run that never asked for human input. None of these guards is
+    // exercised elsewhere — the handler is only registration-wired.
+    await expect(deliberationNudgeHandler({} as any))
+      .rejects.toThrow(/deliberationId is required/);
+    await expect(deliberationNudgeHandler({ deliberationId: "delib-does-not-exist" }))
+      .rejects.toThrow(/deliberation not found: delib-does-not-exist/);
+
+    const d = run.propose({
+      question: "resume me?",
+      voters: [{ profileId: "a" }],
+      promptSnapshot: "p",
+    });
+    // Proposed, never paused → awaitingNudge is unset → the nudge is refused.
+    await expect(deliberationNudgeHandler({ deliberationId: d.id }))
+      .rejects.toThrow(new RegExp(`deliberation ${d.id} is not awaiting a nudge`));
   });
 });

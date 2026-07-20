@@ -40,16 +40,20 @@ function makeCallCore(result: unknown = {}) {
 describe("artifacts tool definitions", () => {
   const toolNames = artifacts.tools.map((t) => t.name);
 
-  it("exposes exactly four tool names", () => {
-    expect(toolNames).toEqual(
-      expect.arrayContaining([
-        "zana_artifact_create",
-        "zana_artifact_list",
-        "zana_artifact_read",
-        "zana_artifact_update",
-      ]),
-    );
-    expect(toolNames).toHaveLength(4);
+  it("exposes the full artifact tool surface", () => {
+    const expected = [
+      "zana_artifact_create",
+      "zana_artifact_list",
+      "zana_artifact_read",
+      "zana_artifact_update",
+      "zana_artifact_delete",
+      "zana_artifact_store_blob",
+      "zana_artifact_read_blob",
+      "zana_artifact_has_blob",
+      "zana_artifact_list_blob",
+    ];
+    expect(toolNames).toEqual(expect.arrayContaining(expected));
+    expect(toolNames).toHaveLength(expected.length);
   });
 
   it("zana_artifact_create requires title, type, and content", () => {

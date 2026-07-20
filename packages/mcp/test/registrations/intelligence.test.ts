@@ -10,12 +10,13 @@
 // NOTE: zana_module_config_{list,get,set} delegate to
 // _moduleConfig() = require("@zana-ai/core").modules.config at call
 // time.  The ssr.noExternal Vite config inlines @zana-ai/* before
-// vi.mock can intercept them, so those handler internals are omitted
-// — tool-definition shape is still verified.
+// vi.mock can intercept them, but the require returns the live
+// singleton, so those handlers are exercised by patching
+// `.modules.config` on that object and restoring it afterwards.
 //
 // No daemon, no network, no file I/O.
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { intelligence } from "../../src/registrations/intelligence.ts";
 
 // ─── helpers ────────────────────────────────────────────────────────────────
@@ -276,5 +277,83 @@ describe("zana_workers_list handler", () => {
     expect(calls[0].module).toBe("backgroundWorkers");
     expect(calls[0].method).toBe("list");
     expect(result).toBe("backgroundWorkers.list-result");
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// zana_module_config_{list,get,set}
+//
+// These delegate to _moduleConfig() = require("@zana-ai/core").modules.config
+// at CALL time. vi.mock can't intercept it (ssr.noExternal inlines @zana-ai/*),
+// but the require returns the live singleton, so we patch `.modules.config` on
+// that object and restore it afterwards. config_set is the behavior worth
+// pinning: it read-modify-writes, merging the new {key: value} INTO the module's
+// existing config (preserving other keys) rather than replacing the whole blob.
+// ─────────────────────────────────────────────────────────────────────────────
+
+describe("zana_module_config handlers", () => {
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const core = require("@zana-ai/core");
+  let orig: unknown;
+  beforeEach(() => {
+    orig = core.modules.config;
+  });
+  afterEach(() => {
+    core.modules.config = orig;
+  });
+
+  it("config_list returns the modules map from the resolved config", async () => {
+    core.modules.config = { get: () => ({ modules: { m1: { config: { a: 1 } } } }) };
+    const result = await getHandler("zana_module_config_list")({}, {});
+    expect(result).toEqual({ m1: { config: { a: 1 } } });
+  });
+
+  it("config_list defaults to an empty object when the config has no modules", async () => {
+    core.modules.config = { get: () => ({}) };
+    const result = await getHandler("zana_module_config_list")({}, {});
+    expect(result).toEqual({});
+  });
+
+  it("config_get forwards the moduleId to getModuleConfig and returns its result", async () => {
+    const calls: unknown[] = [];
+    const moduleCfg = { config: { flag: true } };
+    core.modules.config = { getModuleConfig: (id: string) => { calls.push(id); return moduleCfg; } };
+    const result = await getHandler("zana_module_config_get")({ moduleId: "m-42" }, {});
+    expect(calls).toEqual(["m-42"]);
+    expect(result).toBe(moduleCfg);
+  });
+
+  it("config_set merges the new key into the module's existing config (preserving other keys)", async () => {
+    const calls: Array<{ op: string; args: unknown[] }> = [];
+    core.modules.config = {
+      getModuleConfig: (id: string) => {
+        calls.push({ op: "get", args: [id] });
+        return { enabled: true, config: { existing: "keep" } };
+      },
+      setModuleConfig: (id: string, cfg: unknown) => calls.push({ op: "set", args: [id, cfg] }),
+    };
+
+    const result = await getHandler("zana_module_config_set")(
+      { moduleId: "router", key: "model", value: "opus" },
+      {},
+    );
+
+    expect(result).toEqual({ ok: true, moduleId: "router", key: "model", value: "opus" });
+    expect(calls).toEqual([
+      { op: "get", args: ["router"] },
+      // sibling fields (enabled) preserved, existing config key preserved, new key merged
+      { op: "set", args: ["router", { enabled: true, config: { existing: "keep", model: "opus" } }] },
+    ]);
+  });
+
+  it("config_set tolerates a module with no prior config object", async () => {
+    let saved: unknown;
+    core.modules.config = {
+      getModuleConfig: () => ({}),
+      setModuleConfig: (_id: string, cfg: unknown) => { saved = cfg; },
+    };
+
+    await getHandler("zana_module_config_set")({ moduleId: "m", key: "k", value: "v" }, {});
+    expect(saved).toEqual({ config: { k: "v" } });
   });
 });

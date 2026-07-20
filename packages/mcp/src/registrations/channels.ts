@@ -112,6 +112,30 @@ export const channels: ToolDomain = {
       },
     },
     {
+      name: "zana_unsubscribe_channel",
+      description:
+        "Unsubscribe from a named channel so you stop receiving messages published to it. Returns { ok:true } on success, or { ok:false, error } if the channel does not exist.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          channel: { type: "string", description: "Channel name to unsubscribe from" },
+        },
+        required: ["channel"],
+      },
+    },
+    {
+      name: "zana_list_channel_subscribers",
+      description:
+        "List the agent IDs currently subscribed to a named channel. Returns { channel, subscribers:[...agentIds] } — an empty list if the channel does not exist.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          channel: { type: "string", description: "Channel name to inspect" },
+        },
+        required: ["channel"],
+      },
+    },
+    {
       name: "zana_list_channels",
       description: "List all active channels with subscriber counts and last activity.",
       inputSchema: { type: "object", properties: {} },
@@ -191,6 +215,10 @@ export const channels: ToolDomain = {
       }),
     zana_subscribe_channel: (args, { callCore, callerAgentId }) =>
       callCore("subscribe_channel", { channel: args.channel, agentId: callerAgentId }),
+    zana_unsubscribe_channel: (args, { callCore, callerAgentId }) =>
+      callCore("unsubscribe_channel", { channel: args.channel, agentId: callerAgentId }),
+    zana_list_channel_subscribers: (args, { callCore }) =>
+      callCore("list_channel_subscribers", { channel: args.channel }),
     zana_list_channels: (_args, { callCore }) => callCore("list_channels"),
     zana_channel_history: (args, { callCore }) =>
       callCore("channel_history", { channel: args.channel, limit: args.limit || 50 }),

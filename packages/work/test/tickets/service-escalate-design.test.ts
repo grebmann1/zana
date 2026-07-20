@@ -74,4 +74,19 @@ describe("service.escalateForDesign", () => {
   it("errors for a missing ticket", () => {
     expect(svc.escalateForDesign("nope", "x", "auto-router").error).toBeTruthy();
   });
+
+  it("normalizes a corrupt/legacy non-array labels field instead of throwing", () => {
+    // A pre-migration or hand-edited ticket can carry labels as null (or any
+    // non-array). The guard `if (!Array.isArray(ticket.labels)) ticket.labels = []`
+    // must reset it before the .includes/.push below — otherwise escalation
+    // throws on a corrupt ticket. Pin that the field is normalized to an array
+    // that carries only the parked label, and escalation still succeeds.
+    const t = seed({ labels: null });
+    const res: any = svc.escalateForDesign(t.id, "x", "auto-router");
+    expect(res.ok).toBe(true);
+    expect(res.escalated).toBe(true);
+    const saved = fakeDb._tickets.get(t.id);
+    expect(Array.isArray(saved.labels)).toBe(true);
+    expect(saved.labels).toEqual(["awaiting-decision"]);
+  });
 });

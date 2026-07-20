@@ -263,6 +263,12 @@ export function unsubscribeChannel(channelName, agentId) {
   return { ok: true };
 }
 
+export function listChannelSubscribers(channelName) {
+  const channel = channels.get(channelName);
+  if (!channel) return { channel: channelName, subscribers: [] };
+  return { channel: channelName, subscribers: [...channel.subscribers] };
+}
+
 export function publishToChannel(channelName, msg) {
   const channel = createChannel(channelName);
   if (!msg.id) msg.id = generateMessageId();

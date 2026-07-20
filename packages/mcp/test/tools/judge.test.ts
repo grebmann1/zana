@@ -120,6 +120,21 @@ describe("parseJudgeOutput", () => {
     expect(parseJudgeOutput("   \n\t  ")).toBeNull();
   });
 
+  it("returns null for non-empty output with no VERDICT token (leaves deliberation ESCALATED)", () => {
+    // Distinct from the empty/whitespace guards above: this output HAS content
+    // but no parseable verdict, so it must hit the `if (!m) return null` branch.
+    // adjudicateEscalation relies on this null to throw and leave the
+    // deliberation ESCALATED for a human second pass, rather than inventing a
+    // verdict from unparseable text.
+    expect(parseJudgeOutput("I think we should probably approve this change.")).toBeNull();
+  });
+
+  it("does not match a verdict word that is only a substring (\\b word boundary)", () => {
+    // Invariant (judge.ts regex uses \b): 'approver' / 'reworked' must NOT be
+    // mistaken for the 'approve' / 'rework' tokens.
+    expect(parseJudgeOutput("VERDICT: approver of the plan")).toBeNull();
+  });
+
   it("VERDICT token can appear mid-output with preamble before it", () => {
     const raw = "Some preamble.\nVERDICT: rework\nYou must address concern Z.";
     const r = parseJudgeOutput(raw);
@@ -163,6 +178,16 @@ describe("shouldJudge", () => {
 
   it("returns false for strategy='auto-judge' (unknown strategy)", () => {
     expect(shouldJudge({ state: "ESCALATED", riskTag: "low" }, "auto-judge")).toBe(false);
+  });
+
+  it("returns false when strategy is undefined (no strategy configured ⇒ auto-judge is opt-in)", () => {
+    // Safety default (judge.ts): the strategy arg is typed `string | undefined`,
+    // and when a deliberation's runtime config sets no strategy the escalation
+    // must fall through to a human — auto-judging is never the silent default.
+    // Both an ESCALATED low-risk and an ESCALATED medium-risk deliberation must
+    // decline to auto-judge without an explicit "judge"/"hybrid" opt-in.
+    expect(shouldJudge({ state: "ESCALATED", riskTag: "low" }, undefined)).toBe(false);
+    expect(shouldJudge({ state: "ESCALATED", riskTag: "medium" }, undefined)).toBe(false);
   });
 
   it("returns false when state is PROPOSED regardless of strategy", () => {

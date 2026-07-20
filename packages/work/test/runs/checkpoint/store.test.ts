@@ -112,4 +112,18 @@ describe("checkpoint store: basic CRUD", () => {
   it("load() throws when id contains a path-traversal sequence", () => {
     expect(() => store.load("../../etc/passwd")).toThrow("escapes");
   });
+
+  // ── read/sweep ops on a missing checkpoints dir ────────────────────────────
+  // list(), sweepExpired(), and sweepStale() each guard on !fs.existsSync(dir)
+  // and return an empty result instead of throwing. init() always creates the
+  // dir, so the sibling suites never reach that guard. Here we delete the dir
+  // out from under the store (a pristine workspace, or one whose .zana was
+  // wiped) and assert the ops degrade gracefully rather than throwing an
+  // ENOENT from readdirSync.
+  it("list/sweepExpired/sweepStale return empty when the checkpoints dir is absent", () => {
+    rmSync(join(tmpRoot, "checkpoints"), { recursive: true, force: true });
+    expect(store.list()).toEqual([]);
+    expect(store.sweepExpired()).toEqual({ removed: [] });
+    expect(store.sweepStale()).toEqual({ removedTmp: [], removedLocks: [] });
+  });
 });

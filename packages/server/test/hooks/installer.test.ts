@@ -29,6 +29,9 @@ import {
   isHooksInstalled,
   isMcpInstalled,
   installMcpServer,
+  uninstallMcpServer,
+  uninstallHooks,
+  settingsPath,
 } from "../../src/hooks/installer.ts";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -41,6 +44,11 @@ function writeSettings(obj: unknown) {
   const dir = path.join(tmpHome, ".claude");
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, "settings.json"), JSON.stringify(obj), "utf8");
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function readSettingsBack(): any {
+  return JSON.parse(fs.readFileSync(path.join(tmpHome, ".claude", "settings.json"), "utf8"));
 }
 
 // ── Setup / teardown ─────────────────────────────────────────────────────────
@@ -81,6 +89,17 @@ describe("HOOK_EVENTS", () => {
                         "PostToolUse", "PostToolUseFailure", "Stop", "SessionEnd"]) {
       expect(HOOK_EVENTS).toContain(evt);
     }
+  });
+});
+
+// ── settingsPath ────────────────────────────────────────────────────────────
+// Resolves off process.env.HOME (not core config), so the beforeEach HOME
+// redirect makes it fully deterministic. Every read/write helper in the module
+// funnels through this path, so pinning it guards the whole file's I/O target.
+
+describe("settingsPath", () => {
+  it("resolves to <HOME>/.claude/settings.json using the current HOME", () => {
+    expect(settingsPath()).toBe(path.join(tmpHome, ".claude", "settings.json"));
   });
 });
 
@@ -146,5 +165,69 @@ describe("isHooksInstalled", () => {
       },
     });
     expect(isHooksInstalled()).toBe(false);
+  });
+});
+
+// ── uninstallMcpServer ─────────────────────────────────────────────────────────
+// Unlike the hooks path, this is NOT gated on isClaudeHost() — it only rewrites
+// ~/.claude/settings.json, so it runs on any host. Pins that it removes ONLY the
+// zana entry (plus the legacy `hive` key), leaves co-resident servers and
+// unrelated top-level keys intact, and prunes an emptied mcpServers object.
+
+// ── uninstallHooks ─────────────────────────────────────────────────────────────
+// Like uninstallMcpServer, this only rewrites ~/.claude/settings.json — it never
+// touches BIN_DIR/wrapperPath — so with HOME redirected and ZANA_HOST_OVERRIDE
+// set, it is fully deterministic. An entry is "ours" iff a hook command contains
+// both "zana" and "post-hook.sh"; everything else must survive, and an event
+// array emptied by the removal is dropped entirely.
+
+describe("uninstallHooks", () => {
+  const ourEntry = { matcher: "*", hooks: [{ type: "command", command: "bash /x/zana/post-hook.sh" }] };
+  const foreignEntry = { matcher: "*", hooks: [{ type: "command", command: "some-other-tool" }] };
+
+  it("returns {ok:true, skipped} without writing when host is not Claude", () => {
+    process.env.ZANA_HOST_OVERRIDE = "generic";
+    const r = uninstallHooks();
+    expect(r.ok).toBe(true);
+    expect(r.skipped).toBeTruthy();
+    expect(fs.existsSync(path.join(tmpHome, ".claude", "settings.json"))).toBe(false);
+  });
+
+  it("removes only our hook entries, preserves foreign ones, and drops emptied event arrays", () => {
+    writeSettings({ hooks: { PreToolUse: [ourEntry, foreignEntry], Stop: [ourEntry] } });
+    expect(uninstallHooks()).toEqual({ ok: true });
+    const s = readSettingsBack();
+    expect(s.hooks.PreToolUse).toEqual([foreignEntry]); // foreign survives
+    expect(s.hooks.Stop).toBeUndefined();               // emptied → event key deleted
+  });
+});
+
+describe("uninstallMcpServer", () => {
+  it("returns {ok:true} and writes nothing when settings.json does not exist", () => {
+    expect(uninstallMcpServer()).toEqual({ ok: true });
+    expect(fs.existsSync(path.join(tmpHome, ".claude", "settings.json"))).toBe(false);
+  });
+
+  it("removes the zana server but preserves co-resident servers", () => {
+    writeSettings({ mcpServers: { zana: { command: "node" }, other: { command: "x" } } });
+    expect(uninstallMcpServer()).toEqual({ ok: true });
+    const s = readSettingsBack();
+    expect(s.mcpServers.zana).toBeUndefined();
+    expect(s.mcpServers.other).toEqual({ command: "x" });
+  });
+
+  it("also removes the legacy 'hive' key and prunes an emptied mcpServers object", () => {
+    writeSettings({ mcpServers: { zana: {}, hive: {} }, otherTop: 1 });
+    expect(uninstallMcpServer()).toEqual({ ok: true });
+    const s = readSettingsBack();
+    expect(s.mcpServers).toBeUndefined(); // pruned once no servers remain
+    expect(s.otherTop).toBe(1);           // unrelated top-level keys preserved
+  });
+
+  it("leaves settings untouched when neither zana nor hive is present", () => {
+    writeSettings({ mcpServers: { other: { command: "x" } } });
+    expect(uninstallMcpServer()).toEqual({ ok: true });
+    const s = readSettingsBack();
+    expect(s.mcpServers).toEqual({ other: { command: "x" } }); // not pruned
   });
 });

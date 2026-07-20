@@ -307,7 +307,14 @@ export function killAgent(agentId: string) {
   agent.state = "terminated";
   agent.lastAction = "Killed by user";
   notifyChange();
-  bus.emit(EVENTS.AGENT_TERMINATED, { agentId, profileId: agent.profileId, reason: "killed" });
+  emitTerminated(agentId, agent.profileId, "killed", {
+    exitReason: "killed",
+    outputProduced: agentProducedOutput(agent),
+    toolCallCount: agent.toolCallCount || 0,
+    ...(typeof agent.lastError === "string" && agent.lastError.length > 0
+      ? { lastError: agent.lastError }
+      : {}),
+  });
 
   setTimeout(() => {
     agents.delete(agentId);
@@ -339,15 +346,91 @@ export function onAgentsChange(cb: (snapshot: any[]) => void) {
   };
 }
 
+// Normalized, orchestrator-facing exit reason. Distinct from `reason` (the
+// legacy bus discriminator consumers already switch on) — this is the
+// additive, retry-decidable classification requested by the silent-failure
+// fix. `success` covers a clean code-0 finish even when it produced NO output;
+// callers disambiguate that "silent success" from a real result via the
+// companion `outputProduced` flag on the same payload.
+export type AgentExitReason =
+  | "success"
+  | "error"
+  | "timeout"
+  | "permission_denied"
+  | "killed";
+
+// Redact obvious secret material from a string before it is persisted into the
+// AGENT_TERMINATED event / events.ndjson / SSE. Child stderr (Claude CLI + tool
+// auth failures) can echo API keys and bearer tokens; captured verbatim they
+// would leak into the durable event stream. Conservative, pattern-based — the
+// classifier only needs the surrounding phrasing (401/403/EACCES), not the
+// secret itself, so redaction does not weaken computeExitReason.
+export function redactSecrets(text: string): string {
+  if (typeof text !== "string" || text.length === 0) return text;
+  return text
+    // Anthropic-style keys and generic sk-/pk- prefixed tokens.
+    .replace(/\b(?:sk|pk)-[A-Za-z0-9_-]{8,}/g, "[REDACTED]")
+    // Bearer <token> / Authorization headers.
+    .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]{8,}/gi, "Bearer [REDACTED]")
+    // key=/token=/secret=/password=/authorization= value pairs. Redacts the
+    // value only; leaves the surrounding prose (which the classifier reads).
+    .replace(/\b(api[_-]?key|token|secret|password|authorization)\b(\s*[:=]\s*)("?)[^\s"'&]{6,}\3/gi,
+      (_m, k, sep) => `${k}${sep}[REDACTED]`);
+}
+
+// Did the agent produce any usable output before terminating? A code-0 finish
+// with outputProduced=false is the "silent success" the idle_notification path
+// could not previously surface — orchestrators can now retry / flag it.
+export function agentProducedOutput(agent: any): boolean {
+  const r = agent?.result;
+  if (typeof r === "string" && r.trim().length > 0) return true;
+  const a = agent?.lastAssistantText;
+  if (typeof a === "string" && a.trim().length > 0) return true;
+  return false;
+}
+
+// Map a just-exited agent record + its OS exit code to the normalized exit
+// reason. Order matters: a deliberate kill and an idle-timeout kill both exit
+// via signal (code null), so those flags win over the generic error bucket.
+export function computeExitReason(agent: any, code: number | null): AgentExitReason {
+  if (agent?.killed) return "killed";
+  if (agent?.timedOut) return "timeout";
+  if (code === 0) return "success";
+  const errText = [agent?.stderrBuffer, agent?.lastError, agent?.lastAction, agent?.outputBuffer]
+    .filter((s: any) => typeof s === "string" && s.length > 0)
+    .join("\n");
+  if (errText) {
+    if (/permission[\s._-]*denied|not[\s._-]*permitted|operation[\s._-]*not[\s._-]*permitted|EACCES/i.test(errText)) {
+      return "permission_denied";
+    }
+    if (classifySpawnError(errText) === "auth") return "permission_denied";
+  }
+  return "error";
+}
+
 // emitTerminated — single source of truth for the AGENT_TERMINATED payload
 // shape. Multiple consumers depend on this exact shape (work/tickets/watcher,
 // scheduling/service, intelligence/goap-planner, background-workers,
 // server/api/sse-broadcaster, events/stats-engine).
+//
+// The exitReason/lastError/outputProduced/toolCallCount fields are ADDITIVE and
+// optional — existing consumers that only read reason/exitCode/output are
+// untouched. They carry the structured exit state so an orchestrator can tell a
+// silent success (exitReason:"success", outputProduced:false) apart from an
+// error / timeout / permission_denied / killed run.
 export function emitTerminated(
   agentId: string,
   profileId: string,
-  reason: "completed" | "errored" | "spawn-error",
-  extra: { exitCode?: number | null; output?: string | null; error?: string } = {}
+  reason: "completed" | "errored" | "spawn-error" | "killed",
+  extra: {
+    exitCode?: number | null;
+    output?: string | null;
+    error?: string;
+    exitReason?: AgentExitReason;
+    lastError?: string;
+    outputProduced?: boolean;
+    toolCallCount?: number;
+  } = {}
 ) {
   bus.emit(EVENTS.AGENT_TERMINATED, { agentId, profileId, reason, ...extra });
 }
@@ -423,6 +506,11 @@ export function spawnHeadlessAgent(profile: any, options: any = {}) {
     lastAction: "Running headless...",
     parentAgentId: options.parentAgentId || null,
     result: null,
+    // Additive tool-call tally for the structured exit channel. Incremented per
+    // stream-json tool_use block (see launchHeadlessChild's stdout handler).
+    // Defaults to 0 so a run that made no tool calls reads as toolCallCount:0 —
+    // the load-bearing "silent success" signal (code 0 + no output + 0 calls).
+    toolCallCount: 0,
     // --- resume / retry bookkeeping ---
     // claudeSessionId is populated from the stream-json init frame below; the
     // prompt + cwd are retained so a transient-error retry or boot-time crash
@@ -489,6 +577,9 @@ export function resumeHeadlessAgent(snapshot: any) {
     lastAction: "Resuming after daemon restart...",
     parentAgentId: snapshot.parentAgentId || null,
     result: null,
+    // Fresh tally on a crash-resume — the counter is per-child-process, and the
+    // pre-crash count wasn't persisted. Defaults to 0 (see spawnHeadlessAgent).
+    toolCallCount: 0,
     claudeSessionId: snapshot.claudeSessionId,
     prompt: snapshot.prompt,
     cwd,
@@ -590,6 +681,12 @@ function launchHeadlessChild(
           // interactive path feeds: the bus (work/tracker -> stats-engine) and
           // eventLog (events.ndjson + per-agent agents/<terminalId>.ndjson).
           const toolUseBlocks = msg.message.content.filter((b: any) => b.type === "tool_use");
+          // Count every tool call for the structured exit channel. This is the
+          // only seam headless agents surface tool activity on (they POST no
+          // hooks), so it's where toolCallCount is tallied.
+          if (toolUseBlocks.length > 0) {
+            agent.toolCallCount = (agent.toolCallCount || 0) + toolUseBlocks.length;
+          }
           for (const b of toolUseBlocks) {
             const hookPayload = {
               agentId: agent.id,
@@ -627,7 +724,13 @@ function launchHeadlessChild(
     stderrBuffer = (stderrBuffer + text).slice(-8192);
     agent.stderrBuffer = stderrBuffer;
     if (text.includes("error") || text.includes("Error")) {
-      agent.lastAction = `Error: ${text.slice(0, 80)}`;
+      agent.lastAction = `Error: ${redactSecrets(text.slice(0, 80))}`;
+      // Retain a longer slice as the structured `lastError` (feeds the exit
+      // channel + computeExitReason's permission/auth classification). Bounded,
+      // and secret-redacted: this field is persisted into the AGENT_TERMINATED
+      // event → events.ndjson / per-agent logs / SSE, so a token echoed in
+      // child stderr (Claude CLI / tool auth failures do this) must not leak.
+      agent.lastError = redactSecrets(text.trim().slice(0, 500));
     }
   });
 
@@ -656,6 +759,10 @@ function launchHeadlessChild(
         `[agent-manager] agent ${agentId} idle for ${Math.round(idleFor / 60000)}min ` +
           `(threshold ${AGENT_TIMEOUT_MS / 60000}min, no output), killing`,
       );
+      // Stamp the idle-timeout flag BEFORE signalling so the exit handler's
+      // computeExitReason() classifies this as "timeout" rather than the
+      // generic "error" bucket (the SIGTERM exits via signal, code null).
+      agentNow.timedOut = true;
       // Signal the whole group (child is detached) so the timed-out agent's
       // grandchildren don't outlive it as orphans.
       signalChildTree(child, "SIGTERM");
@@ -674,7 +781,13 @@ function launchHeadlessChild(
     agent.state = "error";
     agent.lastAction = `Spawn error: ${err.message}`;
     notifyChange();
-    emitTerminated(agentId, profileId, "spawn-error", { error: err.message });
+    emitTerminated(agentId, profileId, "spawn-error", {
+      error: err.message,
+      exitReason: computeExitReason(agent, null),
+      lastError: err.message,
+      outputProduced: agentProducedOutput(agent),
+      toolCallCount: agent.toolCallCount || 0,
+    });
     const resilienceMod = require("../modules/loader").getModule?.("resilience");
     resilienceMod?.api?.recordFailure?.("agent-spawn");
   });
@@ -703,6 +816,12 @@ function launchHeadlessChild(
     emitTerminated(agentId, profileId, code === 0 ? "completed" : "errored", {
       exitCode: code,
       output: agent.result || null,
+      exitReason: computeExitReason(agent, code),
+      outputProduced: agentProducedOutput(agent),
+      toolCallCount: agent.toolCallCount || 0,
+      ...(code !== 0 && typeof agent.lastError === "string" && agent.lastError.length > 0
+        ? { lastError: agent.lastError }
+        : {}),
     });
     if (code === 0) {
       const resilienceMod = require("../modules/loader").getModule?.("resilience");

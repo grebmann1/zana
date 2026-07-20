@@ -114,6 +114,34 @@ describe("getTicketTimeline", () => {
     const tl = svc.getTicketTimeline("T3", farFutureNow) as any;
     expect(tl.totalMs).toBe(2 * 3600000); // created → closed, capped at closedAt
   });
+
+  it("derives totalMs from the 'completed' audit entry when closedAt is absent", () => {
+    // A completed ticket whose closedAt field is missing (legacy/migrated record,
+    // or a close path that never stamped closedAt) must still cap its cycle time
+    // at the `completed` audit entry rather than bleeding to wall-clock `now`.
+    // This exercises the middle branch of the closedMs ternary (service.ts):
+    //   closedAt falsy → fall back to the completed entry's timestamp.
+    // T3 above sets closedAt (first branch); T1 has no completed entry (NaN → now).
+    const t0 = "2026-06-17T00:00:00.000Z";
+    const t1 = "2026-06-17T01:00:00.000Z"; // backlog → in-progress
+    const t2 = "2026-06-17T02:00:00.000Z"; // in-progress → done + completed entry
+    fakeDb._tickets.set("T4", {
+      id: "T4", title: "x", status: "done",
+      labels: [], blockedBy: [], comments: [], parentId: null,
+      audit: [
+        { action: "created", actor: "u", timestamp: t0, details: {} },
+        { action: "status_changed", actor: "u", timestamp: t1, details: { from: "backlog", to: "in-progress" } },
+        { action: "status_changed", actor: "u", timestamp: t2, details: { from: "in-progress", to: "done" } },
+        { action: "completed", actor: "u", timestamp: t2, details: {} },
+      ],
+      createdAt: t0, updatedAt: t2, closedAt: null, // ← the distinguishing field
+    });
+
+    // `now` is 8h after completion — must NOT bleed into the cycle time.
+    const farFutureNow = Date.parse("2026-06-17T10:00:00.000Z");
+    const tl = svc.getTicketTimeline("T4", farFutureNow) as any;
+    expect(tl.totalMs).toBe(2 * 3600000); // created → completed-entry, not → now
+  });
 });
 
 // ── #2 Human checkpoint ───────────────────────────────────────────────────────

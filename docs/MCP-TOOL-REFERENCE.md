@@ -14,8 +14,13 @@ Looking for end-to-end examples instead of per-tool signatures? See [`RECIPES.md
 - [`zana_agent_result`](#zana_agent_result)
 - [`zana_agent_status`](#zana_agent_status)
 - [`zana_artifact_create`](#zana_artifact_create)
+- [`zana_artifact_delete`](#zana_artifact_delete)
+- [`zana_artifact_has_blob`](#zana_artifact_has_blob)
 - [`zana_artifact_list`](#zana_artifact_list)
+- [`zana_artifact_list_blob`](#zana_artifact_list_blob)
 - [`zana_artifact_read`](#zana_artifact_read)
+- [`zana_artifact_read_blob`](#zana_artifact_read_blob)
+- [`zana_artifact_store_blob`](#zana_artifact_store_blob)
 - [`zana_artifact_update`](#zana_artifact_update)
 - [`zana_ask_agent`](#zana_ask_agent)
 - [`zana_autopilot_goal_cancel`](#zana_autopilot_goal_cancel)
@@ -24,10 +29,13 @@ Looking for end-to-end examples instead of per-tool signatures? See [`RECIPES.md
 - [`zana_autopilot_goal_status`](#zana_autopilot_goal_status)
 - [`zana_channel_history`](#zana_channel_history)
 - [`zana_check_inbox`](#zana_check_inbox)
+- [`zana_checkpoint_add_completed_agent`](#zana_checkpoint_add_completed_agent)
+- [`zana_checkpoint_add_pending_agent`](#zana_checkpoint_add_pending_agent)
 - [`zana_checkpoint_get`](#zana_checkpoint_get)
 - [`zana_checkpoint_list`](#zana_checkpoint_list)
 - [`zana_checkpoint_resume`](#zana_checkpoint_resume)
 - [`zana_checkpoint_save`](#zana_checkpoint_save)
+- [`zana_checkpoint_update`](#zana_checkpoint_update)
 - [`zana_delete_profile`](#zana_delete_profile)
 - [`zana_delete_skill`](#zana_delete_skill)
 - [`zana_delete_team`](#zana_delete_team)
@@ -45,8 +53,10 @@ Looking for end-to-end examples instead of per-tool signatures? See [`RECIPES.md
 - [`zana_get_team`](#zana_get_team)
 - [`zana_kill_agent`](#zana_kill_agent)
 - [`zana_list_agents`](#zana_list_agents)
+- [`zana_list_channel_subscribers`](#zana_list_channel_subscribers)
 - [`zana_list_channels`](#zana_list_channels)
 - [`zana_list_profiles`](#zana_list_profiles)
+- [`zana_list_profiles_by_lens`](#zana_list_profiles_by_lens)
 - [`zana_list_running_teams`](#zana_list_running_teams)
 - [`zana_list_skills`](#zana_list_skills)
 - [`zana_list_teams`](#zana_list_teams)
@@ -98,6 +108,7 @@ Looking for end-to-end examples instead of per-tool signatures? See [`RECIPES.md
 - [`zana_ticket_comment`](#zana_ticket_comment)
 - [`zana_ticket_complete`](#zana_ticket_complete)
 - [`zana_ticket_create`](#zana_ticket_create)
+- [`zana_ticket_delete`](#zana_ticket_delete)
 - [`zana_ticket_edit`](#zana_ticket_edit)
 - [`zana_ticket_get`](#zana_ticket_get)
 - [`zana_ticket_list`](#zana_ticket_list)
@@ -109,6 +120,7 @@ Looking for end-to-end examples instead of per-tool signatures? See [`RECIPES.md
 - [`zana_ticket_update_status`](#zana_ticket_update_status)
 - [`zana_ticket_verdict`](#zana_ticket_verdict)
 - [`zana_toggle_skill`](#zana_toggle_skill)
+- [`zana_unsubscribe_channel`](#zana_unsubscribe_channel)
 - [`zana_workers_list`](#zana_workers_list)
 - [`zana_workflow_get_run`](#zana_workflow_get_run)
 - [`zana_workflow_list_runs`](#zana_workflow_list_runs)
@@ -195,6 +207,40 @@ Looking for end-to-end examples instead of per-tool signatures? See [`RECIPES.md
 
 ---
 
+## zana_artifact_delete
+
+**Description:** Delete an artifact by ID. Returns { ok: true } when the artifact existed and was removed.
+
+**Input:**
+
+| Field | Type | Required | Enum / Notes |
+|---|---|---|---|
+| artifactId | string | yes | ID of the artifact to delete |
+
+**Output shape:** TODO — not yet documented. Read the handler before guessing field names.
+
+**Source:**
+- MCP wrapper: `packages/mcp/src/registrations/artifacts.ts:82`
+
+---
+
+## zana_artifact_has_blob
+
+**Description:** Check whether a content-addressed blob exists. Returns { exists }.
+
+**Input:**
+
+| Field | Type | Required | Enum / Notes |
+|---|---|---|---|
+| hash | string | yes | The 'sha256:<hex>' blob hash to check |
+
+**Output shape:** TODO — not yet documented. Read the handler before guessing field names.
+
+**Source:**
+- MCP wrapper: `packages/mcp/src/registrations/artifacts.ts:111`
+
+---
+
 ## zana_artifact_list
 
 **Description:** List all shared planning artifacts. Returns metadata (id, title, type, tags) without full content.
@@ -213,6 +259,21 @@ Looking for end-to-end examples instead of per-tool signatures? See [`RECIPES.md
 
 ---
 
+## zana_artifact_list_blob
+
+**Description:** List all content-addressed blobs. Returns [{ hash, size, createdAt }].
+
+**Input:**
+
+_No input parameters._
+
+**Output shape:** TODO — not yet documented. Read the handler before guessing field names.
+
+**Source:**
+- MCP wrapper: `packages/mcp/src/registrations/artifacts.ts:120`
+
+---
+
 ## zana_artifact_read
 
 **Description:** Read the full content of a specific artifact by ID. Use this to access architecture docs, requirement specs, and other planning documents.
@@ -227,6 +288,40 @@ Looking for end-to-end examples instead of per-tool signatures? See [`RECIPES.md
 
 **Source:**
 - MCP wrapper: `packages/mcp/src/registrations/artifacts.ts:53`
+
+---
+
+## zana_artifact_read_blob
+
+**Description:** Read a content-addressed blob by its 'sha256:<hex>' hash. Returns { hash, found, content } — content is null when the blob is missing or fails integrity verification.
+
+**Input:**
+
+| Field | Type | Required | Enum / Notes |
+|---|---|---|---|
+| hash | string | yes | The 'sha256:<hex>' blob hash to read |
+
+**Output shape:** TODO — not yet documented. Read the handler before guessing field names.
+
+**Source:**
+- MCP wrapper: `packages/mcp/src/registrations/artifacts.ts:101`
+
+---
+
+## zana_artifact_store_blob
+
+**Description:** Store a content-addressed blob. Returns { hash, size, existed } where hash is the canonical 'sha256:<hex>' digest. Deduplicates: storing identical content returns existed:true without rewriting.
+
+**Input:**
+
+| Field | Type | Required | Enum / Notes |
+|---|---|---|---|
+| content | string | yes | The blob content to store |
+
+**Output shape:** TODO — not yet documented. Read the handler before guessing field names.
+
+**Source:**
+- MCP wrapper: `packages/mcp/src/registrations/artifacts.ts:91`
 
 ---
 
@@ -440,7 +535,7 @@ Looking for end-to-end examples instead of per-tool signatures? See [`RECIPES.md
 ```
 
 **Source:**
-- MCP wrapper: `packages/mcp/src/registrations/channels.ts:119`
+- MCP wrapper: `packages/mcp/src/registrations/channels.ts:143`
 - Handler: `packages/swarm/src/swarm/router.ts:getChannelHistory (via case 'channel_history')`
 
 **Common pitfalls:**
@@ -487,6 +582,42 @@ _No input parameters._
 - Returns a flat array. Empty inbox returns `[]`, not `{ messages: [] }`.
 - Drains on read — calling twice yields the second result empty unless new messages arrived between calls.
 - Uses `process.env.ZANA_TERMINAL_ID` as the inbox key; outside an agent context this is undefined and the call returns `[]`.
+
+---
+
+## zana_checkpoint_add_completed_agent
+
+**Description:** Append a completed-agent record to a checkpoint and remove any matching pending entry. Returns the updated checkpoint, or { error } if not found.
+
+**Input:**
+
+| Field | Type | Required | Enum / Notes |
+|---|---|---|---|
+| agentData | object | yes | Completed agent record — fields: agentId, exitCode, profileId, profileName, prompt, result |
+| checkpointId | string | yes | Checkpoint ID to append to |
+
+**Output shape:** TODO — not yet documented. Read the handler before guessing field names.
+
+**Source:**
+- MCP wrapper: `packages/mcp/src/registrations/checkpoints.ts:85`
+
+---
+
+## zana_checkpoint_add_pending_agent
+
+**Description:** Append a pending-agent record (an agent still to run) to a checkpoint. Returns the updated checkpoint, or { error } if not found.
+
+**Input:**
+
+| Field | Type | Required | Enum / Notes |
+|---|---|---|---|
+| agentData | object | yes | Pending agent record — fields: agentId, dependencies, parentAgentId, profileId, prompt |
+| checkpointId | string | yes | Checkpoint ID to append to |
+
+**Output shape:** TODO — not yet documented. Read the handler before guessing field names.
+
+**Source:**
+- MCP wrapper: `packages/mcp/src/registrations/checkpoints.ts:110`
 
 ---
 
@@ -560,6 +691,24 @@ _No input parameters._
 
 ---
 
+## zana_checkpoint_update
+
+**Description:** Patch mutable fields on an existing checkpoint (e.g. status). Immutable identity/type fields (id, kind, createdAt) are ignored if supplied. Returns the merged checkpoint, or { error } if not found.
+
+**Input:**
+
+| Field | Type | Required | Enum / Notes |
+|---|---|---|---|
+| checkpointId | string | yes | Checkpoint ID to update |
+| updates | object | yes | Fields to merge into the checkpoint. id/kind/createdAt are protected and cannot be changed. |
+
+**Output shape:** TODO — not yet documented. Read the handler before guessing field names.
+
+**Source:**
+- MCP wrapper: `packages/mcp/src/registrations/checkpoints.ts:69`
+
+---
+
 ## zana_delete_profile
 
 **Description:** Delete a user-created profile by ID. Built-in profiles cannot be deleted.
@@ -573,7 +722,7 @@ _No input parameters._
 **Output shape:** TODO — not yet documented. Read the handler before guessing field names.
 
 **Source:**
-- MCP wrapper: `packages/mcp/src/registrations/profiles.ts:52`
+- MCP wrapper: `packages/mcp/src/registrations/profiles.ts:62`
 
 ---
 
@@ -1080,6 +1229,23 @@ _No input parameters._
 
 ---
 
+## zana_list_channel_subscribers
+
+**Description:** List the agent IDs currently subscribed to a named channel. Returns { channel, subscribers:[...agentIds] } — an empty list if the channel does not exist.
+
+**Input:**
+
+| Field | Type | Required | Enum / Notes |
+|---|---|---|---|
+| channel | string | yes | Channel name to inspect |
+
+**Output shape:** TODO — not yet documented. Read the handler before guessing field names.
+
+**Source:**
+- MCP wrapper: `packages/mcp/src/registrations/channels.ts:126`
+
+---
+
 ## zana_list_channels
 
 **Description:** List all active channels with subscriber counts and last activity.
@@ -1102,7 +1268,7 @@ _No input parameters._
 ```
 
 **Source:**
-- MCP wrapper: `packages/mcp/src/registrations/channels.ts:114`
+- MCP wrapper: `packages/mcp/src/registrations/channels.ts:138`
 - Handler: `packages/swarm/src/swarm/router.ts:listChannels (via case 'list_channels')`
 
 **Common pitfalls:**
@@ -1138,6 +1304,23 @@ _No input parameters._
 **Source:**
 - MCP wrapper: `packages/mcp/src/registrations/profiles.ts:7`
 - Handler: `packages/core/src/agents/manager.ts case 'list_profiles'`
+
+---
+
+## zana_list_profiles_by_lens
+
+**Description:** List profiles filtered by their `lens` field (e.g. 'security', 'performance'). Returns the same summary shape as zana_list_profiles. Empty array if no profile carries that lens.
+
+**Input:**
+
+| Field | Type | Required | Enum / Notes |
+|---|---|---|---|
+| lens | string | yes | Lens value to filter profiles by |
+
+**Output shape:** TODO — not yet documented. Read the handler before guessing field names.
+
+**Source:**
+- MCP wrapper: `packages/mcp/src/registrations/profiles.ts:21`
 
 ---
 
@@ -1470,7 +1653,7 @@ _No input parameters._
 **Output shape:** TODO — not yet documented. Read the handler before guessing field names.
 
 **Source:**
-- MCP wrapper: `packages/mcp/src/registrations/profiles.ts:21`
+- MCP wrapper: `packages/mcp/src/registrations/profiles.ts:31`
 
 ---
 
@@ -1949,7 +2132,7 @@ _No input parameters._
 **Output shape:** TODO — not yet documented. Read the handler before guessing field names.
 
 **Source:**
-- MCP wrapper: `packages/mcp/src/registrations/channels.ts:131`
+- MCP wrapper: `packages/mcp/src/registrations/channels.ts:155`
 
 ---
 
@@ -2859,6 +3042,24 @@ _No input parameters._
 
 ---
 
+## zana_ticket_delete
+
+**Description:** Delete a ticket. Refuses if the ticket has child tickets unless cascade:true is passed, in which case all descendants are deleted too. Returns { ok:true, deleted:[...ids] } on success, or { ok:false, error } when children exist and cascade was not set.
+
+**Input:**
+
+| Field | Type | Required | Enum / Notes |
+|---|---|---|---|
+| cascade | boolean | no | Delete all descendant tickets too (required when the ticket has children) |
+| ticketId | string | yes | Ticket ID to delete |
+
+**Output shape:** TODO — not yet documented. Read the handler before guessing field names.
+
+**Source:**
+- MCP wrapper: `packages/mcp/src/registrations/tickets.ts:261`
+
+---
+
 ## zana_ticket_edit
 
 **Description:** Edit a ticket's fields (title, description, priority, labels, type, sprintId, blockedBy). Only specified fields are updated.
@@ -3083,7 +3284,7 @@ _No input parameters._
 **Output shape:** TODO — not yet documented. Read the handler before guessing field names.
 
 **Source:**
-- MCP wrapper: `packages/mcp/src/registrations/tickets.ts:261`
+- MCP wrapper: `packages/mcp/src/registrations/tickets.ts:274`
 
 ---
 
@@ -3102,7 +3303,7 @@ _No input parameters._
 **Output shape:** TODO — not yet documented. Read the handler before guessing field names.
 
 **Source:**
-- MCP wrapper: `packages/mcp/src/registrations/tickets.ts:275`
+- MCP wrapper: `packages/mcp/src/registrations/tickets.ts:288`
 
 ---
 
@@ -3291,6 +3492,23 @@ _No input parameters._
 
 **Source:**
 - MCP wrapper: `packages/mcp/src/registrations/skills.ts:56`
+
+---
+
+## zana_unsubscribe_channel
+
+**Description:** Unsubscribe from a named channel so you stop receiving messages published to it. Returns { ok:true } on success, or { ok:false, error } if the channel does not exist.
+
+**Input:**
+
+| Field | Type | Required | Enum / Notes |
+|---|---|---|---|
+| channel | string | yes | Channel name to unsubscribe from |
+
+**Output shape:** TODO — not yet documented. Read the handler before guessing field names.
+
+**Source:**
+- MCP wrapper: `packages/mcp/src/registrations/channels.ts:114`
 
 ---
 

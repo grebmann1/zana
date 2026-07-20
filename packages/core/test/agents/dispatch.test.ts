@@ -147,6 +147,18 @@ describe("handleOrchestratorCommand — unknown action", () => {
     const result = await call("");
     expect(result).toEqual({ error: "unknown action: " });
   });
+
+  it("JSON-stringifies a non-string action object rather than coercing to [object Object]", async () => {
+    // The default arm renders the command via `typeof action === "string" ? action
+    // : JSON.stringify(action)`. When a legacy caller sends `{ action: <object> }`
+    // with no `_action`, the object survives as the routing command, misses every
+    // case, and hits default — the exact schedule_create collision (ticket 9c1d1bf5).
+    // The false arm must produce readable JSON, NOT String(action)'s "[object Object]".
+    const actionObj = { type: "prompt", profileId: "x" };
+    const result = await handleOrchestratorCommand({ action: actionObj }, null);
+    expect(result).toEqual({ error: `unknown action: ${JSON.stringify(actionObj)}` });
+    expect((result as any).error).not.toMatch(/\[object Object\]/);
+  });
 });
 
 describe("handleOrchestratorCommand — list_agents", () => {
@@ -185,6 +197,30 @@ describe("handleOrchestratorCommand — agent_status / agent_result", () => {
     mockGetAgent.mockReturnValue(null);
     const result = await call("agent_status", { agentId: "missing" });
     expect(result).toEqual({ error: "agent not found" });
+  });
+
+  it("agent_status: maps to the public shape with computed uptime and drops internal fields", async () => {
+    mockGetAgent.mockReturnValue({
+      id: "a1",
+      state: "active",
+      lastAction: "Running: Bash",
+      mode: "headless",
+      spawnedAt: Date.now() - 5000,
+      secretInternalField: "should-not-appear",
+    });
+    const result = (await call("agent_status", { agentId: "a1" })) as any;
+    expect(result).toMatchObject({
+      id: "a1",
+      state: "active",
+      lastAction: "Running: Bash",
+      mode: "headless",
+    });
+    // uptime is derived (now - spawnedAt); assert it is a sane positive number
+    // rather than an exact value to stay clock-independent.
+    expect(typeof result.uptime).toBe("number");
+    expect(result.uptime).toBeGreaterThanOrEqual(5000);
+    expect(result).not.toHaveProperty("secretInternalField");
+    expect(result).not.toHaveProperty("spawnedAt");
   });
 
   it("agent_result: returns error when agent not found", async () => {

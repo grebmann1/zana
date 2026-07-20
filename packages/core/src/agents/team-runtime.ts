@@ -89,3 +89,15 @@ export async function checkpointResume(checkpointId: string) {
     profileStore,
   );
 }
+
+export function checkpointUpdate(id: string, updates: any) {
+  return _checkpointStore().update(id, updates);
+}
+
+export function checkpointAddCompletedAgent(id: string, agentData: any) {
+  return _checkpointStore().addCompletedAgent(id, agentData);
+}
+
+export function checkpointAddPendingAgent(id: string, agentData: any) {
+  return _checkpointStore().addPendingAgent(id, agentData);
+}

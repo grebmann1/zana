@@ -27,6 +27,9 @@ const {
   mockCpSave,
   mockCpList,
   mockCpLoad,
+  mockCpUpdate,
+  mockCpAddCompleted,
+  mockCpAddPending,
   // checkpoint resume
   mockCpResume,
 } = vi.hoisted(() => ({
@@ -44,6 +47,9 @@ const {
   mockCpSave: vi.fn(),
   mockCpList: vi.fn(),
   mockCpLoad: vi.fn(),
+  mockCpUpdate: vi.fn(),
+  mockCpAddCompleted: vi.fn(),
+  mockCpAddPending: vi.fn(),
   mockCpResume: vi.fn(),
 }));
 
@@ -88,6 +94,9 @@ vi.mock("@zana-ai/contracts", () => ({
               save: mockCpSave,
               list: mockCpList,
               load: mockCpLoad,
+              update: mockCpUpdate,
+              addCompletedAgent: mockCpAddCompleted,
+              addPendingAgent: mockCpAddPending,
             },
             resume: {
               resume: mockCpResume,
@@ -114,6 +123,9 @@ import {
   checkpointList,
   checkpointGet,
   checkpointResume,
+  checkpointUpdate,
+  checkpointAddCompletedAgent,
+  checkpointAddPendingAgent,
 } from "@zana-ai/core/src/agents/team-runtime.ts";
 
 beforeEach(() => {
@@ -309,5 +321,46 @@ describe("checkpointResume", () => {
       expect.anything(), // profileStore
     );
     expect(result).toEqual({ ok: true, agentId: "a2" });
+  });
+});
+
+// ── checkpointUpdate ─────────────────────────────────────────────────────────
+// These three mutation handlers are thin pass-throughs to the checkpoint store.
+// The sibling cases above cover save/list/load/resume but never these, so the
+// update/addCompletedAgent/addPendingAgent delegation is otherwise unpinned — a
+// regression swapping the target method or dropping the return value would pass
+// every existing test while silently corrupting checkpoint state mutations.
+
+describe("checkpointUpdate", () => {
+  it("delegates to checkpoint store update with id and updates, returning its result", () => {
+    const updated = { id: "cp-1", status: "paused" };
+    mockCpUpdate.mockReturnValue(updated);
+    const result = checkpointUpdate("cp-1", { status: "paused" });
+    expect(mockCpUpdate).toHaveBeenCalledWith("cp-1", { status: "paused" });
+    expect(result).toBe(updated);
+  });
+});
+
+// ── checkpointAddCompletedAgent ──────────────────────────────────────────────
+
+describe("checkpointAddCompletedAgent", () => {
+  it("delegates to checkpoint store addCompletedAgent with id and agent data", () => {
+    const agentData = { agentId: "a1", result: "done" };
+    mockCpAddCompleted.mockReturnValue({ ok: true });
+    const result = checkpointAddCompletedAgent("cp-1", agentData);
+    expect(mockCpAddCompleted).toHaveBeenCalledWith("cp-1", agentData);
+    expect(result).toEqual({ ok: true });
+  });
+});
+
+// ── checkpointAddPendingAgent ────────────────────────────────────────────────
+
+describe("checkpointAddPendingAgent", () => {
+  it("delegates to checkpoint store addPendingAgent with id and agent data", () => {
+    const agentData = { agentId: "a2", role: "coder" };
+    mockCpAddPending.mockReturnValue({ ok: true });
+    const result = checkpointAddPendingAgent("cp-1", agentData);
+    expect(mockCpAddPending).toHaveBeenCalledWith("cp-1", agentData);
+    expect(result).toEqual({ ok: true });
   });
 });

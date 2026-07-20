@@ -6,7 +6,7 @@
 // DAEMON_GATED_TOOL_NAMES constant is purely static data and is safe to
 // validate here without any subprocess overhead.
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, afterEach } from "vitest";
 import {
   DAEMON_GATED_TOOL_NAMES,
   EXPERIMENTAL_TOOL_NAMES,
@@ -47,11 +47,15 @@ const EXPECTED_DAEMON_GATED: ReadonlyArray<string> = [
   "zana_deliberation_list",
   "zana_deliberation_nudge",
   "zana_deliberation_override",
+  // Checkpoint mutation (writes run state / drives agent spawn via resume)
+  "zana_checkpoint_update",
+  "zana_checkpoint_add_completed_agent",
+  "zana_checkpoint_add_pending_agent",
 ];
 
 describe("DAEMON_GATED_TOOL_NAMES", () => {
-  it("contains exactly 24 tool names", () => {
-    expect(DAEMON_GATED_TOOL_NAMES.size).toBe(24);
+  it("contains exactly 27 tool names", () => {
+    expect(DAEMON_GATED_TOOL_NAMES.size).toBe(27);
   });
 
   it("contains every expected daemon-gated tool", () => {
@@ -134,6 +138,48 @@ describe("isFrozen (ADR 0009 frozen-subsystem gate)", () => {
       ["zana_memory_search", "zana_memory_store", "zana_plan_create"],
     );
     expect(EXPERIMENTAL_TOOL_NAMES.has("zana_swarm_spawn")).toBe(false);
+  });
+});
+
+describe("isFrozen — live flag flip (ADR 0009 re-enable path)", () => {
+  // isFrozen reads its ZANA_*_EXPERIMENTAL flag at CALL time (not module load),
+  // so flipping the env var must un-freeze the tool without a restart. The
+  // module-load constants (ZANA_*_EXPERIMENTAL) do NOT change, but isFrozen()
+  // must. This is the branch the default-state tests never reach.
+  const TOUCHED = [
+    "ZANA_PLANNER_EXPERIMENTAL",
+    "ZANA_MEMORY_EXPERIMENTAL",
+  ] as const;
+  const saved: Record<string, string | undefined> = {};
+
+  afterEach(() => {
+    // Restore exactly — delete keys that were originally absent so no state
+    // leaks into sibling tests (which assert the flags-off default).
+    for (const key of TOUCHED) {
+      if (saved[key] === undefined) delete process.env[key];
+      else process.env[key] = saved[key];
+    }
+  });
+
+  it("un-freezes a frozen tool when its flag is turned on ('1' and 'true')", () => {
+    for (const [tool, flag] of EXPERIMENTAL_TOOL_NAMES) {
+      if (flag === "ZANA_SWARM_EXPERIMENTAL") continue; // not in TOUCHED
+      saved[flag] = process.env[flag];
+
+      // Frozen while flag is off.
+      delete process.env[flag];
+      expect(isFrozen(tool), `${tool} should be frozen when ${flag} is unset`).toBe(true);
+
+      // Un-frozen for both accepted truthy spellings.
+      process.env[flag] = "1";
+      expect(isFrozen(tool), `${tool} should be live when ${flag}=1`).toBe(false);
+      process.env[flag] = "true";
+      expect(isFrozen(tool), `${tool} should be live when ${flag}=true`).toBe(false);
+
+      // Any other value keeps it frozen (only "1"/"true" count).
+      process.env[flag] = "yes";
+      expect(isFrozen(tool), `${tool} should stay frozen when ${flag}=yes`).toBe(true);
+    }
   });
 });
 

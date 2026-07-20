@@ -44,7 +44,7 @@ function makeCallCore(result: unknown = {}) {
 describe("channels tool definitions", () => {
   const toolNames = channels.tools.map((t) => t.name);
 
-  it("exposes the expected nine tool names", () => {
+  it("exposes the expected eleven tool names", () => {
     expect(toolNames).toEqual(
       expect.arrayContaining([
         "zana_discover_agents",
@@ -53,12 +53,14 @@ describe("channels tool definitions", () => {
         "zana_send_message",
         "zana_publish_channel",
         "zana_subscribe_channel",
+        "zana_unsubscribe_channel",
+        "zana_list_channel_subscribers",
         "zana_list_channels",
         "zana_channel_history",
         "zana_send_ack",
       ]),
     );
-    expect(toolNames).toHaveLength(9);
+    expect(toolNames).toHaveLength(11);
   });
 
   it("zana_ask_agent requires toAgentId and question", () => {
@@ -116,6 +118,24 @@ describe("zana_send_message handler", () => {
     expect(calls[0].args.name).toBe("synthesizer");
     expect(calls[1].op).toBe("send_message");
     expect(calls[1].args.toAgentId).toBe("resolved-uuid");
+  });
+
+  it("prefers an explicit toAgentId and skips name resolution when both are supplied", async () => {
+    const { callCore, calls } = makeCallCore({ ok: true });
+    await handler(
+      {
+        toAgentId: "explicit-id",
+        toAgentName: "some-name",
+        type: "status",
+        payload: { kind: "text", content: "hi" },
+      },
+      { callCore, callerAgentId: null },
+    );
+    // resolve_agent_name must NOT run — the explicit id short-circuits it, so
+    // the only call is send_message with the id passed through verbatim.
+    expect(calls).toHaveLength(1);
+    expect(calls[0].op).toBe("send_message");
+    expect(calls[0].args.toAgentId).toBe("explicit-id");
   });
 
   it("returns error when toAgentName resolves to nothing", async () => {

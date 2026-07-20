@@ -144,6 +144,33 @@ describe("ensureMcpServer", () => {
     expect(saved.env).toEqual({ ZANA_WORKSPACE: "/my/project" }); // preserved
   });
 
+  it("returns unchanged with NO rewrite when env is the only field the caller omits (idempotent startup)", () => {
+    // Env inheritance (claude-settings.ts:81-84) folds the stored per-server env
+    // into serverConfig BEFORE the unchanged/different compare (:96-99). So a
+    // boot-time re-registration using the canonical env-less config template
+    // must compare EQUAL to a stored entry that differs only by that env, and
+    // return "unchanged" without touching the file. Without the pre-compare
+    // inheritance the daemon would rewrite the user's entire ~/.claude/settings.json
+    // on every startup. The "preserves env across repair" test above also changes
+    // `args`, so it lands in "updated"; this pins the pure-idempotence path where
+    // the inherited env is the ONLY thing that would otherwise differ.
+    const p = tmpSettings();
+    writeClaudeSettings(
+      { mcpServers: { zana: { command: "node", env: { ZANA_WORKSPACE: "/proj" } } } },
+      p,
+    );
+    const before = fs.readFileSync(p, "utf8");
+    const result = ensureMcpServer({
+      serverConfig: { command: "node" }, // no env — equals stored once inherited
+      settingsPath: p,
+    });
+    expect(result.status).toBe("unchanged");
+    // The returned (current) config still carries the user's env...
+    expect(result.serverConfig.env).toEqual({ ZANA_WORKSPACE: "/proj" });
+    // ...and the file on disk was not rewritten (byte-for-byte identical).
+    expect(fs.readFileSync(p, "utf8")).toBe(before);
+  });
+
   it("does not override an env explicitly provided by the caller", () => {
     const p = tmpSettings();
     writeClaudeSettings(
@@ -167,6 +194,26 @@ describe("ensureMcpServer", () => {
     const saved = JSON.parse(fs.readFileSync(p, "utf8"));
     expect(saved.mcpServers.hive).toBeUndefined();
     expect(saved.mcpServers.zana).toBeDefined();
+  });
+
+  it("never deletes its OWN entry when serverName is (mistakenly) listed in migrateFrom", () => {
+    // The migrateFrom loop guards each deletion with `legacyName !== serverName`
+    // (claude-settings.ts:89). Without it, passing the managed server's own name
+    // in migrateFrom would delete settings.mcpServers[serverName] BEFORE the
+    // current-vs-next comparison — so `current` would read undefined and a
+    // byte-identical config would be needlessly rewritten as "added" instead of
+    // short-circuiting to "unchanged". Pin the guard: a self-referential
+    // migrateFrom is a no-op, and an already-correct entry stays unchanged.
+    const p = tmpSettings();
+    writeClaudeSettings({ mcpServers: { zana: { command: "node" } } }, p);
+    const result = ensureMcpServer({
+      serverConfig: { command: "node" },
+      settingsPath: p,
+      migrateFrom: ["zana"],
+    });
+    expect(result.status).toBe("unchanged");
+    const saved = JSON.parse(fs.readFileSync(p, "utf8"));
+    expect(saved.mcpServers.zana).toEqual({ command: "node" });
   });
 });
 
@@ -214,11 +261,51 @@ describe("ensureStatusLine", () => {
     expect(saved.statusLine.command).toContain("statusline.js");
   });
 
+  it("overwrites a non-legacy different config when repairIfDifferent=true", () => {
+    // Without repairIfDifferent this yields "different" (see test above). With
+    // it, the repair branch (`if (!isLegacy && !repairIfDifferent)`) is skipped
+    // and the user's custom statusLine is replaced with the desired one.
+    const p = tmpSettings();
+    writeClaudeSettings(
+      { statusLine: { type: "command", command: "echo hi", padding: 1, refreshInterval: 30 } },
+      p
+    );
+    const result = ensureStatusLine({
+      scriptPath: "/new/statusline.js",
+      settingsPath: p,
+      repairIfDifferent: true,
+    });
+    expect(result.status).toBe("updated");
+    const saved = JSON.parse(fs.readFileSync(p, "utf8"));
+    expect(saved.statusLine.command).toContain("statusline.js");
+    expect(saved.statusLine.command).not.toContain("echo hi");
+  });
+
   it("escapes double-quotes in scriptPath", () => {
     const p = tmpSettings();
     const weirdPath = '/path/with "quotes"/sl.js';
     ensureStatusLine({ scriptPath: weirdPath, settingsPath: p });
     const saved = JSON.parse(fs.readFileSync(p, "utf8"));
     expect(saved.statusLine.command).toContain('\\"quotes\\"');
+  });
+
+  it("overwrites a non-object statusLine (legacy string form) unconditionally, without repair", () => {
+    // The unchanged/different/legacy branch is gated on
+    // `if (current && typeof current === "object")` (claude-settings.ts:134).
+    // A statusLine stored as a bare STRING (an older Claude settings format)
+    // is truthy but not an object, so that whole block is skipped: no
+    // legacyMarkers check, no `repairIfDifferent` gate. Control falls straight
+    // to `nextStatus = current ? "updated" : "added"` → "updated", and the
+    // string is replaced with the desired command object. Pin that: a
+    // non-object statusLine is ALWAYS repaired (never returns "different" the
+    // way a custom OBJECT config does at :225), even though repairIfDifferent
+    // is left at its false default.
+    const p = tmpSettings();
+    writeClaudeSettings({ statusLine: "node old-inline-statusline.sh" }, p);
+    const result = ensureStatusLine({ scriptPath: "/new/statusline.js", settingsPath: p });
+    expect(result.status).toBe("updated");
+    const saved = JSON.parse(fs.readFileSync(p, "utf8"));
+    expect(saved.statusLine).toMatchObject({ type: "command" });
+    expect(saved.statusLine.command).toContain("statusline.js");
   });
 });
