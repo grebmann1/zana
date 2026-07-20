@@ -146,6 +146,28 @@ describe("initProjectDir", () => {
     expect(contents).toContain("audit/");
     expect(contents).toContain("sessions/");
   });
+
+  it("always rewrites .gitignore on a plain re-init (declarative, not preserved)", () => {
+    // init.ts writes .gitignore with NO existsSync guard — the comment there
+    // calls it "always overwrite — it's declarative". This is the opposite of
+    // scheduler examples (preserved on re-init) and config.json (only written
+    // when missing/force). A user edit must be clobbered even WITHOUT force,
+    // so the ignore rules can't silently drift out of date. A regression adding
+    // an existsSync guard around the write would pass every other test.
+    const root = makeTmpDir();
+    initProjectDir(root, { silent: true });
+
+    const gitignorePath = path.join(root, PROJECT_DIR, ".gitignore");
+    fs.writeFileSync(gitignorePath, "# user tampered — should be overwritten\n", "utf8");
+
+    // Plain re-init, no force.
+    initProjectDir(root, { silent: true });
+
+    const restored = fs.readFileSync(gitignorePath, "utf8");
+    expect(restored).not.toContain("user tampered");
+    expect(restored).toContain("audit/");
+    expect(restored).toContain("sessions/");
+  });
 });
 
 // ---------------------------------------------------------------------------

@@ -5,7 +5,7 @@
 // module-load time. No internal modules are mocked. Process-liveness uses the
 // current PID (always alive) or a bogus PID (999999999, always dead).
 
-import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from "vitest";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as os from "node:os";
@@ -138,6 +138,68 @@ describe("list()", () => {
     // The corrupt file should simply be ignored
     const ids = registry.list().map((e: any) => e.id);
     expect(ids.includes(undefined)).toBe(false);
+  });
+});
+
+// ── list(): one-shot legacy ~/.zana/hives migration ─────────────────────────
+//
+// list() carries a one-shot migration (registry.ts): if the legacy
+// ~/.zana/hives dir exists, each daemon file there is moved into DAEMONS_DIR
+// (renamed when the destination is free, otherwise the legacy copy is dropped),
+// the legacy dir is removed, and the freshly-migrated set is returned. Every
+// other list() test starts with no legacy dir, so this whole branch — the
+// reason list() ever touches ~/.zana/hives — is otherwise unpinned. A
+// regression that dropped the migration would leave a pre-1.x daemon record
+// invisible to `list()`/`listAlive()`, silently forgetting a running daemon.
+
+describe("list() — legacy ~/.zana/hives migration", () => {
+  const legacyDir = path.join(fakeHome, ".zana", "hives");
+
+  // The migration removes the legacy dir on success, but clean up defensively
+  // so a failed assertion mid-test cannot leak the dir into later tests.
+  afterEach(() => {
+    try { fs.rmSync(legacyDir, { recursive: true, force: true }); } catch {}
+  });
+
+  it("moves a legacy daemon record into DAEMONS_DIR and removes the legacy dir", () => {
+    const id = registry.generateDaemonId();
+    const legacyEntry = {
+      id, port: 4321, pid: process.pid, workspace: "/legacy-ws",
+      headless: true, startedAt: new Date().toISOString(),
+      lastHeartbeat: new Date().toISOString(),
+    };
+    fs.mkdirSync(legacyDir, { recursive: true });
+    fs.writeFileSync(path.join(legacyDir, `${id}.json`), JSON.stringify(legacyEntry, null, 2) + "\n", "utf8");
+
+    const entries = registry.list();
+
+    // The legacy record is now visible through list()…
+    expect(entries.find((e: any) => e.id === id)?.port).toBe(4321);
+    // …its file was moved into the canonical dir…
+    expect(fs.existsSync(path.join(daemonsTestDir, `${id}.json`))).toBe(true);
+    // …and the legacy dir was cleaned up (one-shot).
+    expect(fs.existsSync(legacyDir)).toBe(false);
+  });
+
+  it("drops the legacy copy without clobbering an existing DAEMONS_DIR record of the same id", () => {
+    // Same id already lives in the canonical dir — the migration must NOT
+    // overwrite it; the legacy duplicate is unlinked instead (renameSync would
+    // throw/replace, so the code special-cases the dst-exists branch).
+    const id = registry.generateDaemonId();
+    registry.register({ id, port: 1000, apiPort: null, workspace: "/canonical", headless: true });
+    fs.mkdirSync(legacyDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(legacyDir, `${id}.json`),
+      JSON.stringify({ id, port: 2000, pid: process.pid, workspace: "/legacy-dup" }, null, 2) + "\n",
+      "utf8",
+    );
+
+    const entries = registry.list();
+
+    // The canonical record (port 1000) survives; the legacy copy (port 2000) is discarded.
+    expect(entries.filter((e: any) => e.id === id)).toHaveLength(1);
+    expect(entries.find((e: any) => e.id === id)?.port).toBe(1000);
+    expect(fs.existsSync(legacyDir)).toBe(false);
   });
 });
 
