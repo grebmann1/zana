@@ -293,12 +293,33 @@ export function remove(id) {
   return false;
 }
 
+// Immutable identity/type fields a caller-supplied `updates` patch may never
+// overwrite. `kind` is the load-bearing one: it gates the ADR-0002 tenant-
+// isolation check in save() (a "deliberation" record refuses the shared
+// ~/.zana fallback), so letting an update flip kind:"deliberation" → "run"
+// would silently bypass that gate. `id`/`createdAt` are identity and must be
+// stable. No legitimate caller mutates any of these (they pass status/resume/
+// agent-list fields only), so stripping them from the patch is invisible to
+// well-behaved callers and closes the bypass for malformed/hostile input.
+const CHECKPOINT_IMMUTABLE_FIELDS = ["id", "kind", "createdAt"];
+
 export function update(id, updates) {
   const filePath = checkpointPath(id);
   return withFileLockSync(filePath, () => {
     const existing = load(id);
     if (!existing) return null;
-    const merged = { ...existing, ...updates, id, updatedAt: Date.now() };
+    const patch = { ...(updates || {}) };
+    for (const f of CHECKPOINT_IMMUTABLE_FIELDS) delete patch[f];
+    const merged = {
+      ...existing,
+      ...patch,
+      id,
+      // Preserve the original kind/createdAt regardless of the patch. `kind`
+      // may be absent on legacy records — save() normalizes undefined→"run".
+      kind: existing.kind,
+      createdAt: existing.createdAt,
+      updatedAt: Date.now(),
+    };
     save(merged);
     return merged;
   });

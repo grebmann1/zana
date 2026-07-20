@@ -58,4 +58,18 @@ describe("checkpoint store: update() identity integrity", () => {
     expect(updated.createdAt).toBe(originalCreatedAt);
     expect(updated.updatedAt).toBeGreaterThanOrEqual(originalCreatedAt);
   });
+
+  it("update() refuses to change `kind` (ADR-0002 tenant-isolation gate)", () => {
+    // `kind: "deliberation"` makes save() refuse the shared ~/.zana fallback.
+    // A caller must not be able to demote it to "run" via an update patch and
+    // thereby bypass the isolation gate. The workspace IS initialized here, so
+    // the save itself succeeds; we assert the kind is pinned to the original.
+    store.save({ id: "delib-1", kind: "deliberation", status: "open" });
+
+    const updated = store.update("delib-1", { kind: "run", status: "closed" });
+
+    expect(updated.kind).toBe("deliberation");
+    expect(updated.status).toBe("closed"); // other fields still applied
+    expect(store.load("delib-1").kind).toBe("deliberation");
+  });
 });
