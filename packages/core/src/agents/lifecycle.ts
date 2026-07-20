@@ -359,6 +359,25 @@ export type AgentExitReason =
   | "permission_denied"
   | "killed";
 
+// Redact obvious secret material from a string before it is persisted into the
+// AGENT_TERMINATED event / events.ndjson / SSE. Child stderr (Claude CLI + tool
+// auth failures) can echo API keys and bearer tokens; captured verbatim they
+// would leak into the durable event stream. Conservative, pattern-based — the
+// classifier only needs the surrounding phrasing (401/403/EACCES), not the
+// secret itself, so redaction does not weaken computeExitReason.
+export function redactSecrets(text: string): string {
+  if (typeof text !== "string" || text.length === 0) return text;
+  return text
+    // Anthropic-style keys and generic sk-/pk- prefixed tokens.
+    .replace(/\b(?:sk|pk)-[A-Za-z0-9_-]{8,}/g, "[REDACTED]")
+    // Bearer <token> / Authorization headers.
+    .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]{8,}/gi, "Bearer [REDACTED]")
+    // key=/token=/secret=/password=/authorization= value pairs. Redacts the
+    // value only; leaves the surrounding prose (which the classifier reads).
+    .replace(/\b(api[_-]?key|token|secret|password|authorization)\b(\s*[:=]\s*)("?)[^\s"'&]{6,}\3/gi,
+      (_m, k, sep) => `${k}${sep}[REDACTED]`);
+}
+
 // Did the agent produce any usable output before terminating? A code-0 finish
 // with outputProduced=false is the "silent success" the idle_notification path
 // could not previously surface — orchestrators can now retry / flag it.
@@ -705,10 +724,13 @@ function launchHeadlessChild(
     stderrBuffer = (stderrBuffer + text).slice(-8192);
     agent.stderrBuffer = stderrBuffer;
     if (text.includes("error") || text.includes("Error")) {
-      agent.lastAction = `Error: ${text.slice(0, 80)}`;
+      agent.lastAction = `Error: ${redactSecrets(text.slice(0, 80))}`;
       // Retain a longer slice as the structured `lastError` (feeds the exit
-      // channel + computeExitReason's permission/auth classification). Bounded.
-      agent.lastError = text.trim().slice(0, 500);
+      // channel + computeExitReason's permission/auth classification). Bounded,
+      // and secret-redacted: this field is persisted into the AGENT_TERMINATED
+      // event → events.ndjson / per-agent logs / SSE, so a token echoed in
+      // child stderr (Claude CLI / tool auth failures do this) must not leak.
+      agent.lastError = redactSecrets(text.trim().slice(0, 500));
     }
   });
 

@@ -71,4 +71,30 @@ describe("checkpoint store: addCompletedAgent()", () => {
   it("returns null for an unknown checkpoint id", () => {
     expect(store.addCompletedAgent("does-not-exist", { agentId: "a-9", profileId: "x" })).toBeNull();
   });
+
+  // ── deliberation guard (ADR-0004) ────────────────────────────────────────
+  // A deliberation record's shape is owned by deliberation/run.ts, not the
+  // agent-run checkpoint schema. addCompletedAgent/addPendingAgent must refuse
+  // to touch one — otherwise a caller could corrupt the audit record or, via
+  // addPendingAgent → checkpoint_resume, drive an arbitrary agent spawn off a
+  // forged pending entry. Both mutation entry points share the same guard;
+  // pinned here so a regression can't silently reopen the bypass. The workspace
+  // IS initialized (beforeEach), so the deliberation save() itself succeeds.
+  it("refuses to mutate a deliberation checkpoint and leaves it unchanged", () => {
+    store.save({ id: "delib-1", kind: "deliberation", status: "open" });
+
+    const r1 = store.addCompletedAgent("delib-1", { agentId: "a-1", profileId: "coder" });
+    expect(r1.ok).toBe(false);
+    expect(r1.error).toMatch(/deliberation/i);
+
+    const r2 = store.addPendingAgent("delib-1", { agentId: "a-2", profileId: "tester", prompt: "x" });
+    expect(r2.ok).toBe(false);
+    expect(r2.error).toMatch(/deliberation/i);
+
+    // Nothing was written: no agent arrays appear on the record.
+    const onDisk = store.load("delib-1");
+    expect(onDisk.kind).toBe("deliberation");
+    expect(onDisk.completedAgents).toBeUndefined();
+    expect(onDisk.pendingAgents).toBeUndefined();
+  });
 });

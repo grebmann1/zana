@@ -85,4 +85,15 @@ export const DAEMON_GATED_TOOL_NAMES: ReadonlySet<string> = new Set([
   "zana_deliberation_list",
   "zana_deliberation_nudge",
   "zana_deliberation_override",
+  // Checkpoint MUTATION (not read). These write team-run state and, via
+  // zana_checkpoint_resume, drive real headless agent spawns from an injected
+  // pending-agent record — the same capability as the daemon-gated
+  // zana_spawn_agent. Gating them here keeps checkpoint writes on the same
+  // footing as spawn/deliberation so the lean native surface can't inject an
+  // arbitrary agent prompt or forge run state. Read tools (list/get) and
+  // zana_checkpoint_save/resume stay ungated (save creates a fresh record;
+  // resume is covered natively by /zana:team).
+  "zana_checkpoint_update",
+  "zana_checkpoint_add_completed_agent",
+  "zana_checkpoint_add_pending_agent",
 ]);

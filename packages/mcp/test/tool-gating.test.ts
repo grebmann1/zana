@@ -40,6 +40,9 @@ const DAEMON_GATED = [
   "zana_deliberation_list",
   "zana_deliberation_nudge",
   "zana_deliberation_override",
+  "zana_checkpoint_update",
+  "zana_checkpoint_add_completed_agent",
+  "zana_checkpoint_add_pending_agent",
 ];
 
 const SWARM_GATED = [
@@ -297,6 +300,25 @@ describe("mcp-server: ZANA_DAEMON_TOOLS / ZANA_MASTER_MODE gating", () => {
       const gatedText: string = gated.result?.content?.[0]?.text ?? "";
       expect(gatedText).toContain("daemon-only");
       expect(gatedText).toContain("zana_spawn_agent");
+    },
+    40000,
+  );
+
+  it(
+    "tools/call returns an 'unknown tool' error for a name that matches no handler/skill/module tool",
+    async () => {
+      if (!ensureDist()) return;
+
+      // Dispatcher fallthrough (mcp-server.ts:306): after the gate checks, a
+      // name that resolves to no static handler, no dynamic tool-skill, and no
+      // module-contributed tool must yield the `{ error: "unknown tool: <name>" }`
+      // payload — surfaced as a normal tool result (content text), not a
+      // JSON-RPC error frame or a crash. Guards against a dispatch refactor that
+      // would silently swallow (or throw on) an unrecognized tool name.
+      const resp = await callTool("zana_definitely_not_a_real_tool", { foo: "bar" });
+      const text: string = resp.result?.content?.[0]?.text ?? "";
+      expect(text).toContain("unknown tool");
+      expect(text).toContain("zana_definitely_not_a_real_tool");
     },
     40000,
   );

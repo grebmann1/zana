@@ -245,4 +245,34 @@ describe("forwardToDaemon — error classification (ADR 0006)", () => {
     await expect(forwardToDaemon(47401, "list_agents", {})).rejects.toBeInstanceOf(DaemonUnreachableError);
     expect(fetchSpy).not.toHaveBeenCalled();
   });
+
+  it("throws DaemonUnreachableError when auth.json is corrupt/non-JSON (JSON.parse throws → readAuthToken catch)", async () => {
+    // The file EXISTS and is readable, but its contents are not valid JSON
+    // (e.g. a truncated/partial write). readAuthToken's try/catch must swallow
+    // the parse error and return null → the call is classified unreachable
+    // (fall back to in-process), never sending a bogus Bearer header.
+    fs.writeFileSync(
+      path.join(tmpHome, ".zana", "auth.json"),
+      "{ not valid json",
+      "utf8",
+    );
+    const fetchSpy = vi.fn();
+    globalThis.fetch = fetchSpy as any;
+    await expect(forwardToDaemon(47401, "list_agents", {})).rejects.toBeInstanceOf(DaemonUnreachableError);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("throws DaemonUnreachableError when auth.json token is a non-string (typeof guard)", async () => {
+    // A numeric/non-string token must fail readAuthToken's `typeof === "string"`
+    // guard and be treated as no-token → unreachable, not coerced into a header.
+    fs.writeFileSync(
+      path.join(tmpHome, ".zana", "auth.json"),
+      JSON.stringify({ token: 12345, createdAt: 1 }),
+      "utf8",
+    );
+    const fetchSpy = vi.fn();
+    globalThis.fetch = fetchSpy as any;
+    await expect(forwardToDaemon(47401, "list_agents", {})).rejects.toBeInstanceOf(DaemonUnreachableError);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
 });

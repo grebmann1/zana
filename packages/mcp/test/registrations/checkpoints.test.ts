@@ -166,6 +166,17 @@ describe("passthrough handlers", () => {
     const handler = getHandler("zana_checkpoint_list");
     await handler({}, { callCore });
     expect(calls[0].op).toBe("checkpoint_list");
+    // Both filter keys are always forwarded (as undefined) so a downstream
+    // refactor that drops one key is caught, not silently tolerated.
+    expect(calls[0].args).toEqual({ teamId: undefined, status: undefined });
+  });
+
+  it("zana_checkpoint_list forwards teamId and status together", async () => {
+    const { callCore, calls } = makeCallCore([]);
+    const handler = getHandler("zana_checkpoint_list");
+    await handler({ teamId: "team-99", status: "running" }, { callCore });
+    expect(calls[0].op).toBe("checkpoint_list");
+    expect(calls[0].args).toEqual({ teamId: "team-99", status: "running" });
   });
 
   it("zana_checkpoint_get calls checkpoint_get with checkpointId", async () => {

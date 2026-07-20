@@ -308,6 +308,18 @@ export function update(id, updates) {
   return withFileLockSync(filePath, () => {
     const existing = load(id);
     if (!existing) return null;
+    // Deliberation records are not free-form checkpoints: the entire audit
+    // state (votes, dissent, override, version) lives under `deliberation`,
+    // guarded by the transition() state machine + OCC version check (ADR-0004)
+    // in deliberation/run.ts. A generic patch can neither be validated against
+    // those invariants nor bump `version`/emit events, so allowing update() to
+    // touch a deliberation record would let a caller forge or erase governance
+    // state (e.g. inject an override, or set expiresAt:1 to have sweepExpired()
+    // destroy the audit trail) — bypassing the daemon-gated deliberation tools
+    // entirely. Deliberation state MUST only move through run.ts's persist().
+    if (existing.kind === "deliberation") {
+      return { ok: false, error: "cannot update a deliberation checkpoint via update(); use the deliberation API" };
+    }
     const patch = { ...(updates || {}) };
     for (const f of CHECKPOINT_IMMUTABLE_FIELDS) delete patch[f];
     const merged = {
@@ -330,6 +342,11 @@ export function addCompletedAgent(checkpointId, agentData) {
   return withFileLockSync(filePath, () => {
     const cp = load(checkpointId);
     if (!cp) return null;
+    // Same guard as update(): a deliberation record's shape is owned by
+    // deliberation/run.ts, not the agent-run checkpoint schema.
+    if (cp.kind === "deliberation") {
+      return { ok: false, error: "cannot mutate a deliberation checkpoint" };
+    }
 
     if (!cp.completedAgents) cp.completedAgents = [];
     cp.completedAgents.push({
@@ -357,6 +374,12 @@ export function addPendingAgent(checkpointId, agentData) {
   return withFileLockSync(filePath, () => {
     const cp = load(checkpointId);
     if (!cp) return null;
+    // Same guard as update(): a deliberation record has no pending-agent
+    // concept, and injecting one would both corrupt the audit record and (via
+    // checkpoint_resume) drive an arbitrary agent spawn off it.
+    if (cp.kind === "deliberation") {
+      return { ok: false, error: "cannot mutate a deliberation checkpoint" };
+    }
 
     if (!cp.pendingAgents) cp.pendingAgents = [];
     cp.pendingAgents.push({

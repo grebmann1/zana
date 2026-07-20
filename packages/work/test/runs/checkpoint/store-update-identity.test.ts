@@ -13,7 +13,7 @@
 // clock or network dependency.
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
@@ -59,17 +59,48 @@ describe("checkpoint store: update() identity integrity", () => {
     expect(updated.updatedAt).toBeGreaterThanOrEqual(originalCreatedAt);
   });
 
-  it("update() refuses to change `kind` (ADR-0002 tenant-isolation gate)", () => {
+  it("update() refuses to touch a deliberation checkpoint at all (ADR-0004 governance gate)", () => {
     // `kind: "deliberation"` makes save() refuse the shared ~/.zana fallback.
     // A caller must not be able to demote it to "run" via an update patch and
-    // thereby bypass the isolation gate. The workspace IS initialized here, so
-    // the save itself succeeds; we assert the kind is pinned to the original.
+    // thereby bypass the isolation gate — and more broadly, deliberation audit
+    // state may ONLY move through the deliberation API (run.ts persist()), so
+    // update() rejects any patch to a deliberation record outright rather than
+    // silently applying the non-`kind` fields. We assert the refusal AND that
+    // the on-disk record is left completely unchanged.
     store.save({ id: "delib-1", kind: "deliberation", status: "open" });
 
-    const updated = store.update("delib-1", { kind: "run", status: "closed" });
+    const result = store.update("delib-1", { kind: "run", status: "closed" });
 
-    expect(updated.kind).toBe("deliberation");
-    expect(updated.status).toBe("closed"); // other fields still applied
-    expect(store.load("delib-1").kind).toBe("deliberation");
+    expect(result.ok).toBe(false);
+    expect(result.error).toMatch(/deliberation/i);
+    // Nothing was written: kind stays pinned and the "closed" patch never landed.
+    const onDisk = store.load("delib-1");
+    expect(onDisk.kind).toBe("deliberation");
+    expect(onDisk.status).toBe("open");
+  });
+
+  it("update() normalizes a legacy (kind-absent) record's kind to \"run\"", () => {
+    // save() always stamps `kind` (undefined → "run"), so the only way a record
+    // lands on disk WITHOUT a kind is a legacy file written before that
+    // normalization existed. update() re-pins `kind: existing.kind` — which is
+    // undefined for such a record — and relies on save() to normalize it back
+    // to "run". This exercises that update()→save() interaction: a regression
+    // that dropped save()'s normalization, or wrote the undefined kind through,
+    // would leave the record with `kind: undefined` and slip past every other
+    // test here. We write the raw legacy JSON directly since save() can't
+    // produce a kind-absent record.
+    const legacyPath = join(tmpRoot, "checkpoints", "legacy-nokind.json");
+    writeFileSync(
+      legacyPath,
+      JSON.stringify({ id: "legacy-nokind", teamId: "t", status: "running" }) + "\n",
+    );
+    // Precondition: the on-disk record genuinely has no kind.
+    expect(store.load("legacy-nokind").kind).toBeUndefined();
+
+    const updated = store.update("legacy-nokind", { status: "done" });
+
+    expect(updated.kind).toBe("run");
+    expect(updated.status).toBe("done");
+    expect(store.load("legacy-nokind").kind).toBe("run");
   });
 });

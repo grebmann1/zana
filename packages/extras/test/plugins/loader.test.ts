@@ -115,6 +115,21 @@ describe("loadPlugins", () => {
   });
 });
 
+// ── init (public alias of loadPlugins) ───────────────────────────────────────
+// `init` is the documented entry point re-exported as `export const init =
+// loadPlugins`. Pin both the alias identity and that invoking it drives the
+// real load path (deterministic here via the beforeEach HOME + PLUGINS_DIR
+// redirect), so a future refactor can't silently repoint it.
+
+describe("init", () => {
+  it("is the loadPlugins alias and loads plugins when invoked", () => {
+    expect(loader.init).toBe(loader.loadPlugins);
+    writePlugin(corePluginsDir(), "zeta");
+    loader.init();
+    expect(loader.getPlugin("zeta")?.id).toBe("zeta");
+  });
+});
+
 // ── getPlugin / listPlugins ───────────────────────────────────────────────────
 
 describe("getPlugin", () => {
@@ -179,5 +194,19 @@ describe("runMiddleware", () => {
     const data = { value: 42 };
     const result = await loader.runMiddleware("some:hook", data);
     expect(result).toEqual({ value: 42 });
+  });
+});
+
+// ── handlePluginRoute ─────────────────────────────────────────────────────────
+// The dispatch miss is a pure branch: it reads only req.method and the (empty,
+// post-unload) routeRegistry, so it never touches core/disk/network. Also pins
+// that req.method is normalized via toUpperCase() before the registry lookup —
+// a lowercase verb must still miss cleanly rather than throw.
+
+describe("handlePluginRoute", () => {
+  it("returns false (no handler invoked) when no route matches the request", () => {
+    const res = { writeHead: () => { throw new Error("must not write"); }, end: () => {} };
+    // lowercase verb exercises the req.method.toUpperCase() normalization path.
+    expect(loader.handlePluginRoute("/x/unregistered/thing", { method: "get" }, res)).toBe(false);
   });
 });

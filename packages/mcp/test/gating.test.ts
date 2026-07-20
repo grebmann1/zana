@@ -47,11 +47,15 @@ const EXPECTED_DAEMON_GATED: ReadonlyArray<string> = [
   "zana_deliberation_list",
   "zana_deliberation_nudge",
   "zana_deliberation_override",
+  // Checkpoint mutation (writes run state / drives agent spawn via resume)
+  "zana_checkpoint_update",
+  "zana_checkpoint_add_completed_agent",
+  "zana_checkpoint_add_pending_agent",
 ];
 
 describe("DAEMON_GATED_TOOL_NAMES", () => {
-  it("contains exactly 24 tool names", () => {
-    expect(DAEMON_GATED_TOOL_NAMES.size).toBe(24);
+  it("contains exactly 27 tool names", () => {
+    expect(DAEMON_GATED_TOOL_NAMES.size).toBe(27);
   });
 
   it("contains every expected daemon-gated tool", () => {
