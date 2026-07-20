@@ -109,6 +109,23 @@ describe("zana_sprint_board – slim mode", () => {
     const result: any = await handler({ sprintId: "s-1" }, ctx);
     expect(result).toEqual({});
   });
+
+  it("passes a non-array column value through untouched (only real columns are slimmed)", async () => {
+    // The board may carry a non-array field alongside its status columns
+    // (e.g. a scalar/metadata entry). slim() must only map array columns; a
+    // non-array value is forwarded verbatim rather than crashing on .map.
+    const meta = { sprintId: "s-1", generatedAt: "2026-01-01T00:00:00Z" };
+    const board = { backlog: [rawTicket()], meta };
+    const ctx = { callCore: fakeCallCore(board) };
+    const result: any = await handler({ sprintId: "s-1" }, ctx);
+
+    // Array column is still slimmed…
+    expect(Object.keys(result.backlog[0]).sort()).toEqual(
+      ["assigneeName", "closedAt", "id", "labels", "priority", "status", "title"],
+    );
+    // …but the non-array field is passed through by reference, unchanged.
+    expect(result.meta).toBe(meta);
+  });
 });
 
 // ─── verbose mode ─────────────────────────────────────────────────────────────

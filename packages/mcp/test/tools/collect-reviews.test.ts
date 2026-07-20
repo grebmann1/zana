@@ -121,6 +121,21 @@ describe("parseVoterOutput", () => {
     expect(r.rationale).toContain("no rationale");
   });
 
+  it("defaults the rationale when the field is missing or non-string (still honors the bit)", () => {
+    // The rationale guard is `typeof x === "string" && x.trim() !== ""`. The
+    // empty-string case above exercises the *second* operand; this pins the
+    // *first* (short-circuit) operand — a voter that emits a valid bit with no
+    // rationale field, or a non-string rationale, is a real Claude output
+    // shape. The bit must still be honored while rationale falls back.
+    const missing = parseVoterOutput('{"bit":"APPROVE"}');
+    expect(missing.bit).toBe("APPROVE");
+    expect(missing.rationale).toContain("no rationale");
+
+    const nonString = parseVoterOutput('{"bit":"CHANGES","rationale":42}');
+    expect(nonString.bit).toBe("CHANGES");
+    expect(nonString.rationale).toContain("no rationale");
+  });
+
   it("handles null/undefined input", () => {
     expect(parseVoterOutput(null).bit).toBe("CHANGES");
     expect(parseVoterOutput(undefined).bit).toBe("CHANGES");
@@ -218,6 +233,28 @@ describe("extractAssistantTextFromStreamJson", () => {
     ].join("\n");
     const out = extractAssistantTextFromStreamJson(buf);
     expect(out).toBe("vote text");
+  });
+
+  it("returns '' (not null) for valid stream-json that carries no assistant/result text", () => {
+    // The null-vs-empty-string distinction is the whole contract: null means
+    // "this buffer isn't stream-json — caller should fall back to the raw
+    // buffer as prose"; "" means "this IS stream-json, it just has no
+    // assistant text — do NOT fall back." A transcript of only system/user/
+    // tool_use lines (a voter that spent its turn on tool calls and never
+    // emitted text) must resolve to "" so the caller treats it as empty
+    // rather than re-parsing the raw JSON transcript as prose.
+    const buf = [
+      JSON.stringify({ type: "system", subtype: "init" }),
+      JSON.stringify({ type: "user", message: { content: "user msg" } }),
+      JSON.stringify({
+        type: "assistant",
+        message: { content: [{ type: "tool_use", name: "Read", input: {} }] },
+      }),
+      JSON.stringify({ type: "result", result: 42 }), // non-string result is ignored
+    ].join("\n");
+    const out = extractAssistantTextFromStreamJson(buf);
+    expect(out).toBe("");
+    expect(out).not.toBeNull();
   });
 });
 
@@ -318,6 +355,34 @@ describe("collectReviews — failure fallbacks", () => {
     expect(reviews[0].rationale).toMatch(/dissent guarantee/);
     // The parse-fallback marker is the bug-shaped failure we are guarding against.
     expect(reviews[0].rationale).not.toMatch(/parse-fallback/);
+  });
+
+  it("agent vanishes from registry mid-poll → CHANGES parse-fallback, never throws", async () => {
+    // getAgent returns null immediately (e.g. the agent was killed elsewhere
+    // between spawn and the first poll tick). _pollAgent resolves with
+    // state "missing" and no result/buffer, so collectReviews has nothing to
+    // parse and must collapse to the safe CHANGES parse-fallback while still
+    // returning exactly one review for the voter.
+    let killCalls = 0;
+    const deps: CollectReviewsDeps = {
+      spawnHeadlessAgent: () => ({ agentId: "ghost" }),
+      getAgent: () => null, // agent is gone before we can observe termination
+      killAgent: () => { killCalls++; return true; },
+      storeContentAddressed: () => ({ hash: `sha256:${"e".repeat(64)}` }),
+      pollIntervalMs: 1,
+    };
+    const reviews = await collectReviews(
+      { round: 2, promptSnapshot: "Q", voters: [voter()] },
+      deps,
+    );
+    expect(reviews).toHaveLength(1);
+    expect(reviews[0].bit).toBe("CHANGES");
+    expect(reviews[0].rationale).toMatch(/parse-fallback/);
+    expect(reviews[0].round).toBe(2);
+    expect(reviews[0].voterId).toBe("ghost");
+    expect(reviews[0].rationaleHash).toBe(`sha256:${"e".repeat(64)}`);
+    // "missing" is not a timeout, so killAgent must NOT be invoked.
+    expect(killCalls).toBe(0);
   });
 
   it("returns one review per voter regardless of mixed success/failure", async () => {

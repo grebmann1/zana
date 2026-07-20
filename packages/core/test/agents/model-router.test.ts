@@ -170,6 +170,21 @@ describe("model-router — selectModel", () => {
     expect(selectModel("tell me about the project")).toBe(TIERS.SONNET);
   });
 
+  // ── TIERS identifier contract ───────────────────────────────────────────
+  // Every routing assertion above compares selectModel(...) against TIERS.*,
+  // so a silent typo in a concrete model id (model-router.ts lines 2-4) — e.g.
+  // "claude-opus-4-6" → an invalid/renamed id — would pass the ENTIRE suite
+  // while misrouting real, billed traffic. This pins the literal identifiers so
+  // any model-id change (ADR 0007 tiering) must be deliberate and reviewed, and
+  // asserts the three tiers are distinct so none silently collapses onto another.
+  it("exposes the exact, distinct model identifier for each tier", () => {
+    expect(TIERS.HAIKU).toBe("claude-haiku-4-5");
+    expect(TIERS.SONNET).toBe("claude-sonnet-4-6");
+    expect(TIERS.OPUS).toBe("claude-opus-4-6");
+    const ids = [TIERS.HAIKU, TIERS.SONNET, TIERS.OPUS];
+    expect(new Set(ids).size).toBe(3);
+  });
+
   // ── null / empty / missing prompt ───────────────────────────────────────
   it("handles null prompt gracefully (defaults to SONNET)", () => {
     expect(selectModel(null)).toBe(TIERS.SONNET);

@@ -182,6 +182,25 @@ describe("resolveConfinedCwd — allowExternalCwd (auto-register external projec
     }
   });
 
+  it("refuses a directory NESTED inside a sensitive system dir (not just an exact match)", () => {
+    // The exact-match sensitive tests above only exercise `candidate === sensitive`.
+    // A path *inside* a sensitive root (e.g. /etc/ssl under /etc) must also be refused —
+    // that's the `candidate.startsWith(sensitive + sep)` branch of isSensitivePath.
+    const candidates = ["/etc/ssl", "/etc/pam.d", "/usr/lib/dtrace", "/etc/cron.d"];
+    let tested = 0;
+    for (const dir of candidates) {
+      if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) continue;
+      tested++;
+      const r = resolveConfinedCwd({ cwd: dir, workspace, allowExternalCwd: true });
+      expect("error" in r).toBe(true);
+      if ("error" in r) expect(r.error).toMatch(/sensitive directory/);
+    }
+    // Guard against a vacuous pass: at least one nested sensitive dir must exist to test.
+    expect(tested).toBeGreaterThan(0);
+    // importProject must never be reached for a sensitive path.
+    expect(mockImportProject).not.toHaveBeenCalled();
+  });
+
   it("returns a failed-to-register error when importProject throws", () => {
     // The external cwd passes every safety check (exists, is a dir, not sensitive),
     // so auto-registration is attempted — but the registry write itself fails.

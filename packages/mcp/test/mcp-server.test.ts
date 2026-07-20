@@ -232,7 +232,11 @@ describe("mcp-server: stdin buffer overflow guard", () => {
       const oversized = "x".repeat(11 * 1024 * 1024);
       proc.stdin!.write(oversized);
 
-      const rawLine = await readLine(proc);
+      // Spawning the subprocess, eager-booting core, and flushing 11 MB through
+      // the pipe can exceed readLine's 5 s default when the suite runs under
+      // parallel load. Give this subprocess test extra headroom so the buffer
+      // response isn't raced by the reader's own timeout.
+      const rawLine = await readLine(proc, 15000);
       proc.kill("SIGKILL");
 
       const msg = JSON.parse(rawLine);
@@ -240,6 +244,40 @@ describe("mcp-server: stdin buffer overflow guard", () => {
       expect(msg.error).toBeDefined();
       expect(msg.error.code).toBe(-32700);
       expect(msg.error.message).toContain("Buffer overflow");
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  }, 20000);
+});
+
+describe("mcp-server: malformed JSON handling", () => {
+  // A non-JSON line on stdin must not crash the transport or be silently
+  // dropped. Per JSON-RPC 2.0 §5.1 the server replies with parse error -32700
+  // (id: null) and keeps reading. This is a DIFFERENT -32700 path than the
+  // buffer-overflow guard: it fires from the JSON.parse catch (message begins
+  // "Parse error"), not the 10 MB cap ("Buffer overflow"). Fully deterministic
+  // — no daemon, no network.
+  it("replies with parse error -32700 for a malformed JSON line", async () => {
+    if (!fs.existsSync(SERVER_PATH)) {
+      console.warn("[skip] dist/src/mcp-server.js not found — run npm run build first");
+      return;
+    }
+
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "zana-mcp-parse-test-"));
+    try {
+      const proc = spawnServer(tmpDir);
+
+      // A complete line (newline-terminated) that is not valid JSON.
+      proc.stdin!.write("{ this is not json }\n");
+
+      const rawLine = await readLine(proc);
+      proc.kill("SIGKILL");
+
+      const msg = JSON.parse(rawLine);
+      expect(msg.id).toBeNull();
+      expect(msg.error).toBeDefined();
+      expect(msg.error.code).toBe(-32700);
+      expect(msg.error.message).toContain("Parse error");
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }

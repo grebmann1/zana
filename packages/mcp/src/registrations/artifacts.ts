@@ -79,6 +79,49 @@ export const artifacts: ToolDomain = {
         required: ["artifactId"],
       },
     },
+    {
+      name: "zana_artifact_delete",
+      description: "Delete an artifact by ID. Returns { ok: true } when the artifact existed and was removed.",
+      inputSchema: {
+        type: "object",
+        properties: { artifactId: { type: "string", description: "ID of the artifact to delete" } },
+        required: ["artifactId"],
+      },
+    },
+    {
+      name: "zana_artifact_store_blob",
+      description:
+        "Store a content-addressed blob. Returns { hash, size, existed } where hash is the canonical 'sha256:<hex>' digest. Deduplicates: storing identical content returns existed:true without rewriting.",
+      inputSchema: {
+        type: "object",
+        properties: { content: { type: "string", description: "The blob content to store" } },
+        required: ["content"],
+      },
+    },
+    {
+      name: "zana_artifact_read_blob",
+      description:
+        "Read a content-addressed blob by its 'sha256:<hex>' hash. Returns { hash, found, content } — content is null when the blob is missing or fails integrity verification.",
+      inputSchema: {
+        type: "object",
+        properties: { hash: { type: "string", description: "The 'sha256:<hex>' blob hash to read" } },
+        required: ["hash"],
+      },
+    },
+    {
+      name: "zana_artifact_has_blob",
+      description: "Check whether a content-addressed blob exists. Returns { exists }.",
+      inputSchema: {
+        type: "object",
+        properties: { hash: { type: "string", description: "The 'sha256:<hex>' blob hash to check" } },
+        required: ["hash"],
+      },
+    },
+    {
+      name: "zana_artifact_list_blob",
+      description: "List all content-addressed blobs. Returns [{ hash, size, createdAt }].",
+      inputSchema: { type: "object", properties: {} },
+    },
   ],
 
   handlers: {
@@ -103,5 +146,14 @@ export const artifacts: ToolDomain = {
         tags: args.tags,
         linkedTickets: args.linkedTickets,
       }),
+    zana_artifact_delete: (args, { callCore }) =>
+      callCore("artifact_delete", { artifactId: args.artifactId }),
+    zana_artifact_store_blob: (args, { callCore }) =>
+      callCore("artifact_store_blob", { content: args.content }),
+    zana_artifact_read_blob: (args, { callCore }) =>
+      callCore("artifact_read_blob", { hash: args.hash }),
+    zana_artifact_has_blob: (args, { callCore }) =>
+      callCore("artifact_has_blob", { hash: args.hash }),
+    zana_artifact_list_blob: (_args, { callCore }) => callCore("artifact_list_blob", {}),
   },
 };

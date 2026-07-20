@@ -145,6 +145,32 @@ async function listTools(
   }
 }
 
+// Invoke a single tool by name over the same stdio JSON-RPC subprocess used by
+// listTools(). Returns the raw tools/call response frame; callers read
+// `resp.result.content[0].text` (the JSON-stringified handler result, which for
+// a gated/frozen tool is the rejection payload). extraEnv opts into the same
+// gate flags spawnServer() understands.
+async function callTool(
+  name: string,
+  args: Record<string, unknown>,
+  extraEnv: Record<string, string> = {},
+  rpcTimeoutMs = 10000,
+): Promise<any> {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "zana-mcp-gating-"));
+  const proc = spawnServer(tmpDir, extraEnv);
+  try {
+    await rpcCall(proc, 1, "initialize", {
+      protocolVersion: "2024-11-05",
+      capabilities: {},
+    }, rpcTimeoutMs);
+    proc.stdin.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) + "\n");
+    return await rpcCall(proc, 2, "tools/call", { name, arguments: args }, rpcTimeoutMs);
+  } finally {
+    proc.kill("SIGKILL");
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+}
+
 function ensureDist(): boolean {
   if (fs.existsSync(SERVER_PATH)) return true;
   console.warn("[skip] dist/src/mcp-server.js not found — run npm run build first");
@@ -245,5 +271,33 @@ describe("mcp-server: ZANA_DAEMON_TOOLS / ZANA_MASTER_MODE gating", () => {
       }
     },
     20000,
+  );
+
+  it(
+    "tools/call REJECTS a hidden tool invoked by name — a client cannot bypass the tools/list gate",
+    async () => {
+      if (!ensureDist()) return;
+
+      // handleToolCall() re-checks the same gates as getAllTools() BEFORE
+      // dispatching to a handler (mcp-server.ts:261,269), so a client that
+      // hard-codes a hidden tool name gets a rejection payload, not execution.
+      // The rejection is returned as a normal tool result whose content text is
+      // the JSON-stringified `{ error }` — NOT a JSON-RPC error frame.
+
+      // (a) Frozen subsystem (ADR 0009): hidden from tools/list by default and
+      // refused when called directly, citing its enabling flag.
+      const frozen = await callTool("zana_memory_store", { key: "k", value: "v" });
+      const frozenText: string = frozen.result?.content?.[0]?.text ?? "";
+      expect(frozenText).toContain("frozen/experimental subsystem");
+      expect(frozenText).toContain("zana_memory_store");
+
+      // (b) Daemon-gated tool under ZANA_DAEMON_TOOLS=0: likewise hidden from
+      // tools/list, and the by-name call returns the daemon-only rejection.
+      const gated = await callTool("zana_spawn_agent", { profileId: "x", task: "noop" }, { ZANA_DAEMON_TOOLS: "0" });
+      const gatedText: string = gated.result?.content?.[0]?.text ?? "";
+      expect(gatedText).toContain("daemon-only");
+      expect(gatedText).toContain("zana_spawn_agent");
+    },
+    40000,
   );
 });

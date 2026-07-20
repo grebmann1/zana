@@ -197,6 +197,21 @@ export async function handleOrchestratorCommand(payload: any, getWorkspaceFn: an
         lens: p.lens || null,
       }));
     }
+    case "list_profiles_by_lens": {
+      return profileStore.getProfilesByLens(params.lens).map((p) => ({
+        id: p.id,
+        name: p.displayName,
+        displayName: p.displayName,
+        icon: p.icon,
+        category: p.category,
+        description: p.description,
+        model: p.model,
+        origin: p.builtIn ? "builtin" : "workspace",
+        allowedTools: p.allowedTools,
+        disallowedTools: p.disallowedTools,
+        lens: p.lens || null,
+      }));
+    }
     case "get_profile": {
       const profile = profileStore.getProfile(params.profileId);
       if (!profile) return { error: `profile not found: ${params.profileId}` };
@@ -288,6 +303,38 @@ export async function handleOrchestratorCommand(payload: any, getWorkspaceFn: an
     }
     case "ticket_children": {
       return _ticketService().getChildren(params.ticketId);
+    }
+    case "ticket_delete": {
+      const service = _ticketService();
+      const children = service.getChildren(params.ticketId) || [];
+      if (children.length > 0 && !params.cascade) {
+        return {
+          ok: false,
+          error: `ticket has ${children.length} child ticket(s); pass cascade:true to delete them too`,
+        };
+      }
+      const deleted: string[] = [];
+      if (params.cascade) {
+        // Delete descendants depth-first (children of children first) so no
+        // ticket is orphaned mid-cascade. `visited` guards against a corrupt
+        // parentId loop (the DB has no FK preventing cycles — see
+        // service-parent-cycle-preexisting-loop.test.ts): without it a
+        // pre-existing A->B->A loop would recurse unbounded and stack-overflow
+        // the daemon, since deletion happens post-order and never breaks the
+        // loop. Mirrors the `seen` guard in service.wouldCreateParentCycle.
+        const visited = new Set<string>();
+        const deleteDescendants = (id: string) => {
+          if (visited.has(id)) return;
+          visited.add(id);
+          for (const child of service.getChildren(id) || []) {
+            deleteDescendants(child.id);
+            if (service.deleteTicket(child.id)) deleted.push(child.id);
+          }
+        };
+        deleteDescendants(params.ticketId);
+      }
+      if (service.deleteTicket(params.ticketId)) deleted.push(params.ticketId);
+      return { ok: true, deleted };
     }
     case "ticket_request_human": {
       return _ticketService().requestHumanCheckpoint(
@@ -419,6 +466,25 @@ export async function handleOrchestratorCommand(payload: any, getWorkspaceFn: an
       return { ok: _artifactStore().deleteArtifact(params.artifactId) };
     }
 
+    // --- Content-addressed blob storage (CAS) ---
+    case "artifact_store_blob": {
+      return { ..._artifactStore().storeContentAddressed(params.content) };
+    }
+    case "artifact_read_blob": {
+      const buf = _artifactStore().readContentAddressed(params.hash);
+      return {
+        hash: params.hash,
+        found: !!buf,
+        content: buf ? buf.toString("utf8") : null,
+      };
+    }
+    case "artifact_has_blob": {
+      return { exists: _artifactStore().hasContentAddressed(params.hash) };
+    }
+    case "artifact_list_blob": {
+      return _artifactStore().listContentAddressed();
+    }
+
     // --- Scheduler ---
     case "schedule_create": {
       return _schedulerService().createSchedule(params);
@@ -479,6 +545,21 @@ export async function handleOrchestratorCommand(payload: any, getWorkspaceFn: an
     }
     case "checkpoint_resume": {
       return await teamRuntime.checkpointResume(params.checkpointId);
+    }
+    case "checkpoint_update": {
+      const updated = teamRuntime.checkpointUpdate(params.checkpointId, params.updates);
+      if (!updated) return { error: "checkpoint not found" };
+      return updated;
+    }
+    case "checkpoint_add_completed_agent": {
+      const updated = teamRuntime.checkpointAddCompletedAgent(params.checkpointId, params.agentData);
+      if (!updated) return { error: "checkpoint not found" };
+      return updated;
+    }
+    case "checkpoint_add_pending_agent": {
+      const updated = teamRuntime.checkpointAddPendingAgent(params.checkpointId, params.agentData);
+      if (!updated) return { error: "checkpoint not found" };
+      return updated;
     }
 
     // --- Swarm P2P ---
@@ -561,6 +642,12 @@ export async function handleOrchestratorCommand(payload: any, getWorkspaceFn: an
     }
     case "subscribe_channel": {
       return swarmRouter.subscribeChannel(params.channel, params.agentId);
+    }
+    case "unsubscribe_channel": {
+      return swarmRouter.unsubscribeChannel(params.channel, params.agentId);
+    }
+    case "list_channel_subscribers": {
+      return swarmRouter.listChannelSubscribers(params.channel);
     }
     case "list_channels": {
       return swarmRouter.listChannels();

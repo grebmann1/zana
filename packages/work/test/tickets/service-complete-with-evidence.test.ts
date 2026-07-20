@@ -99,6 +99,25 @@ describe("completeTicket — attestation with evidence", () => {
     expect(result.ticket.workRef).toEqual({ worktree: "/tmp/wt", branch: "new", commitRange: "abc" });
   });
 
+  it("records evidence but leaves workRef untouched when no branch/commit/worktree is carried", () => {
+    // The workRef guard (service.ts) folds evidence into workRef only when the
+    // object carries branch, commitRange, or worktree. Evidence made purely of
+    // testResult/attestedBy is truthy — so it IS persisted on the completed
+    // audit entry — yet contributes no workRef keys, so workRef stays null.
+    // This is distinct from the no-evidence case below, where `ev` is null and
+    // the recorded evidence is null too.
+    const id = seed({ status: "review" });
+    const evidence = { testResult: "1289 passed", attestedBy: "orchestrator" };
+
+    const result = svc.completeTicket(id, "attested, no branch", "orchestrator", evidence) as any;
+
+    expect(result.ok).toBe(true);
+    expect(result.ticket.status).toBe("done");
+    expect(result.ticket.workRef).toBeNull(); // guard false → workRef untouched
+    const completedEntry = result.ticket.audit.find((a: any) => a.action === "completed");
+    expect(completedEntry.details.evidence).toEqual(evidence); // evidence still recorded
+  });
+
   it("remains backward-compatible: no evidence arg behaves as before", () => {
     const id = seed({ status: "review" });
     const result = svc.completeTicket(id, "done", "agent-1") as any;
