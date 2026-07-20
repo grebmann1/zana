@@ -40,16 +40,40 @@ function makeCallCore(result: unknown = {}) {
 describe("checkpoints tool definitions", () => {
   const toolNames = checkpoints.tools.map((t) => t.name);
 
-  it("exposes exactly four tool names", () => {
+  it("exposes exactly seven tool names", () => {
     expect(toolNames).toEqual(
       expect.arrayContaining([
         "zana_checkpoint_save",
         "zana_checkpoint_list",
         "zana_checkpoint_get",
         "zana_checkpoint_resume",
+        "zana_checkpoint_update",
+        "zana_checkpoint_add_completed_agent",
+        "zana_checkpoint_add_pending_agent",
       ]),
     );
-    expect(toolNames).toHaveLength(4);
+    expect(toolNames).toHaveLength(7);
+  });
+
+  it("zana_checkpoint_update requires checkpointId and updates", () => {
+    const tool = checkpoints.tools.find((t) => t.name === "zana_checkpoint_update")!;
+    expect(tool.inputSchema.required).toEqual(
+      expect.arrayContaining(["checkpointId", "updates"]),
+    );
+  });
+
+  it("zana_checkpoint_add_completed_agent requires checkpointId and agentData", () => {
+    const tool = checkpoints.tools.find((t) => t.name === "zana_checkpoint_add_completed_agent")!;
+    expect(tool.inputSchema.required).toEqual(
+      expect.arrayContaining(["checkpointId", "agentData"]),
+    );
+  });
+
+  it("zana_checkpoint_add_pending_agent requires checkpointId and agentData", () => {
+    const tool = checkpoints.tools.find((t) => t.name === "zana_checkpoint_add_pending_agent")!;
+    expect(tool.inputSchema.required).toEqual(
+      expect.arrayContaining(["checkpointId", "agentData"]),
+    );
   });
 
   it("zana_checkpoint_save requires teamId", () => {
@@ -158,5 +182,34 @@ describe("passthrough handlers", () => {
     await handler({ checkpointId: "cp-7" }, { callCore });
     expect(calls[0].op).toBe("checkpoint_resume");
     expect(calls[0].args.checkpointId).toBe("cp-7");
+  });
+
+  it("zana_checkpoint_update forwards checkpointId and updates", async () => {
+    const { callCore, calls } = makeCallCore({ id: "cp-8", status: "paused" });
+    const handler = getHandler("zana_checkpoint_update");
+    await handler({ checkpointId: "cp-8", updates: { status: "paused" } }, { callCore });
+    expect(calls[0].op).toBe("checkpoint_update");
+    expect(calls[0].args.checkpointId).toBe("cp-8");
+    expect(calls[0].args.updates).toEqual({ status: "paused" });
+  });
+
+  it("zana_checkpoint_add_completed_agent forwards checkpointId and agentData", async () => {
+    const { callCore, calls } = makeCallCore({ id: "cp-9" });
+    const handler = getHandler("zana_checkpoint_add_completed_agent");
+    const agentData = { agentId: "a-1", profileId: "worker", result: "done" };
+    await handler({ checkpointId: "cp-9", agentData }, { callCore });
+    expect(calls[0].op).toBe("checkpoint_add_completed_agent");
+    expect(calls[0].args.checkpointId).toBe("cp-9");
+    expect(calls[0].args.agentData).toEqual(agentData);
+  });
+
+  it("zana_checkpoint_add_pending_agent forwards checkpointId and agentData", async () => {
+    const { callCore, calls } = makeCallCore({ id: "cp-10" });
+    const handler = getHandler("zana_checkpoint_add_pending_agent");
+    const agentData = { profileId: "reviewer", prompt: "Review it" };
+    await handler({ checkpointId: "cp-10", agentData }, { callCore });
+    expect(calls[0].op).toBe("checkpoint_add_pending_agent");
+    expect(calls[0].args.checkpointId).toBe("cp-10");
+    expect(calls[0].args.agentData).toEqual(agentData);
   });
 });

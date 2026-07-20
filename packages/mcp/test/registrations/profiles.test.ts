@@ -38,16 +38,17 @@ function makeCallCore(result: unknown = {}) {
 describe("profiles tool definitions", () => {
   const toolNames = profiles.tools.map((t) => t.name);
 
-  it("exposes exactly the four expected tool names", () => {
+  it("exposes exactly the five expected tool names", () => {
     expect(toolNames).toEqual(
       expect.arrayContaining([
         "zana_list_profiles",
         "zana_get_profile",
+        "zana_list_profiles_by_lens",
         "zana_save_profile",
         "zana_delete_profile",
       ]),
     );
-    expect(toolNames).toHaveLength(4);
+    expect(toolNames).toHaveLength(5);
   });
 
   it("zana_get_profile requires profileId", () => {

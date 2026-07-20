@@ -205,8 +205,8 @@ describe("mcp-server: ZANA_DAEMON_TOOLS / ZANA_MASTER_MODE gating", () => {
 
       // Full daemon surface (no swarm, no frozen) — gives early warning if a
       // future commit accidentally drops one of these. Band, not exact.
-      expect(names.length).toBeGreaterThanOrEqual(80);
-      expect(names.length).toBeLessThan(100);
+      expect(names.length).toBeGreaterThanOrEqual(90);
+      expect(names.length).toBeLessThan(115);
     },
     20000,
   );
@@ -233,8 +233,8 @@ describe("mcp-server: ZANA_DAEMON_TOOLS / ZANA_MASTER_MODE gating", () => {
       expect(present.has("zana_route_task")).toBe(true);
 
       // Leaner band when opted out.
-      expect(names.length).toBeGreaterThanOrEqual(58);
-      expect(names.length).toBeLessThan(80);
+      expect(names.length).toBeGreaterThanOrEqual(64);
+      expect(names.length).toBeLessThan(90);
     },
     20000,
   );

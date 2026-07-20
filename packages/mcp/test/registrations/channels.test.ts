@@ -44,7 +44,7 @@ function makeCallCore(result: unknown = {}) {
 describe("channels tool definitions", () => {
   const toolNames = channels.tools.map((t) => t.name);
 
-  it("exposes the expected nine tool names", () => {
+  it("exposes the expected eleven tool names", () => {
     expect(toolNames).toEqual(
       expect.arrayContaining([
         "zana_discover_agents",
@@ -53,12 +53,14 @@ describe("channels tool definitions", () => {
         "zana_send_message",
         "zana_publish_channel",
         "zana_subscribe_channel",
+        "zana_unsubscribe_channel",
+        "zana_list_channel_subscribers",
         "zana_list_channels",
         "zana_channel_history",
         "zana_send_ack",
       ]),
     );
-    expect(toolNames).toHaveLength(9);
+    expect(toolNames).toHaveLength(11);
   });
 
   it("zana_ask_agent requires toAgentId and question", () => {
