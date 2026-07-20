@@ -6,12 +6,13 @@
 
 ## Context
 
-zana exposes ~88 MCP tools. 24 of them drive the **daemon path** — agent lifecycle
-(`zana_spawn_agent*`, `zana_kill_agent`, …), team lifecycle (`zana_start_team`, …), P2P inbox
-(`zana_ask_agent`, …), autopilot (`zana_autopilot_goal_*`), and deliberation (`zana_deliberate*`).
+zana exposes 114 documented MCP tools (see `docs/MCP-TOOL-REFERENCE.md`). 27 of them drive the 
+**daemon path** — agent lifecycle (`zana_spawn_agent*`, `zana_kill_agent`, …), team lifecycle 
+(`zana_start_team`, …), P2P inbox (`zana_ask_agent`, …), autopilot (`zana_autopilot_goal_*`), 
+deliberation (`zana_deliberate*`), and checkpoint mutation.
 
 When the slash commands were re-pointed to native `Agent`+`SendMessage` (commit `c3492bf`), these
-24 tools were **hidden behind an opt-in `ZANA_DAEMON_TOOLS=1` gate** (`packages/mcp/src/gating.ts`,
+27 tools were **hidden behind an opt-in `ZANA_DAEMON_TOOLS=1` gate** (`packages/mcp/src/gating.ts`,
 `DAEMON_GATED_TOOL_NAMES`) to keep the in-chat surface lean — the reasoning being that a Claude
 Code user has the slash commands and doesn't need the MCP variants.
 
@@ -41,8 +42,8 @@ genuinely advanced and headless-only; surfacing it by default would be noise for
 
 ## Consequences
 
-- Default `npx -y @zana-ai/mcp` now registers all ~88 tools; the daemon path is discoverable
-  without env spelunking.
+- Default `npx -y @zana-ai/mcp` now registers 105 tools (all non-swarm, non-frozen tools); the 
+  daemon path is discoverable without env spelunking.
 - Users who want the minimal in-chat surface set `ZANA_DAEMON_TOOLS=0` once — the capability the
   old default gave for free, now one flag away.
 - Docs that described the old opt-in default were corrected in lockstep: `CLAUDE.md` (MCP tool

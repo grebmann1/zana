@@ -8,7 +8,7 @@
 ## Context
 
 A 4-architect review (2026-06-17) found the project over-scoped for its age and
-staffing: 97 MCP tools and three research-grade subsystems —
+staffing: 114 documented MCP tools and three research-grade subsystems —
 multi-daemon swarm, a GOAP planner, and a homegrown vector-memory store — that
 have no demonstrated near-term demand, add maintenance/test surface, and blur
 the answer to "what is Zana." The concept review recommended cutting them; the
@@ -49,8 +49,8 @@ paths" claim the review flagged as false.
 
 ## Consequences
 
-- Default MCP surface drops by 3 tools (88 surfaced of 91 non-swarm registered;
-  the full 97-tool catalog still exists in code and `MCP-TOOL-REFERENCE.md`,
+- Default MCP surface is 105 tools (114 total minus 6 swarm and 3 frozen experimental tools;
+  the full 114-tool catalog still exists in code and `MCP-TOOL-REFERENCE.md`,
   which documents everything regardless of gating).
 - No code deleted; no migration. Re-enabling is a single env flag.
 - Three subsystems stop being presented/maintained as shipped features.

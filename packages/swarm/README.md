@@ -3,8 +3,9 @@
 Multi-daemon swarm coordination for
 [Zana](https://github.com/grebmann1/zana) — router, events, spawner.
 
-Headless / advanced primitive. Useful only when more than one Zana
-daemon coordinates work across workspaces or hosts. For ordinary
+**Status:** FROZEN (ADR 0009). This package is dormant, kept for a future
+call but not a default feature. Swarm tools are gated by
+`ZANA_MASTER_MODE=true` AND `ZANA_SWARM_EXPERIMENTAL=1`. For ordinary
 single-daemon orchestration, the in-process agent tools in
 [`@zana-ai/core`](../core) are sufficient.
 
@@ -28,11 +29,12 @@ npm install @zana-ai/swarm
 import { swarmRouter, swarmEvents, swarmSpawner } from "@zana-ai/swarm";
 ```
 
-## Master mode
+## Master mode (experimental)
 
-The companion `zana_swarm_*` MCP tools are gated behind
-`ZANA_MASTER_MODE=true`. Set this only on the master daemon — sub-
-daemons remain plain Zana daemons with no swarm tool surface.
+The companion `zana_swarm_*` MCP tools require BOTH
+`ZANA_MASTER_MODE=true` AND `ZANA_SWARM_EXPERIMENTAL=1`. Set these only
+on the master daemon — sub-daemons remain plain Zana daemons with no
+swarm tool surface.
 
 ## See also
 

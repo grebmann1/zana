@@ -255,7 +255,7 @@ T5 PASS  goal terminal status=cancelled
 > The MCP tool path returns the proper `{ goalId, status }` shape — but if
 > you're hitting the REST API directly, list goals afterwards and pick the
 > newest. The QA script uses that workaround. See
-> `packages/server/src/api/server.ts:884`.
+> `packages/server/src/api/server.ts:906`.
 
 ---
 

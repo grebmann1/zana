@@ -57,12 +57,13 @@ Step-by-step incl. troubleshooting: [INSTALL.md](./INSTALL.md).
 
 - Multi-agent orchestrator for Claude Code — native plugin first, daemon for headless
 - 32 slash commands across two plugins (`zana@zana-marketplace`, `zana-loop@zana-marketplace`)
-- 97 MCP `zana_*` tools (full set; 91 registered by default, 67 in the lean native-only surface) for spawning agents, managing tickets/sprints, scheduling, and deliberation — see [`docs/MCP-TOOL-REFERENCE.md`](docs/MCP-TOOL-REFERENCE.md) (generated, authoritative)
+- 111 MCP `zana_*` tools (full set; 105 registered by default, 78 in the lean native-only surface) for spawning agents, managing tickets/sprints, scheduling, and deliberation — see [`docs/MCP-TOOL-REFERENCE.md`](docs/MCP-TOOL-REFERENCE.md) (generated, authoritative)
 - A standalone CLI (`zana …`) for the daemon path — same primitives, different surface
 - Pluggable module system for adding new capabilities without forking the core
 
-## Repository layout (7 packages + 2 plugins)
+## Repository layout (8 packages + 2 plugins)
 
+- `packages/contracts` — shared interfaces and types (base layer)
 - `packages/core` — foundational engine (agents, events, project, modules, persistence)
 - `packages/work` — work tracking (tickets, scheduling, teams, runs)
 - `packages/server` — HTTP/IPC surface (hooks, REST API)
@@ -75,7 +76,7 @@ Step-by-step incl. troubleshooting: [INSTALL.md](./INSTALL.md).
 
 ## Built-ins
 
-- 18 agent profiles in `packages/core/profiles/`: api-designer, architect, backend-dev, code-reviewer, debugger, doc-generator, frontend-dev, full-auto-coder, judge, orchestrator, performance-engineer, researcher, security-reviewer, slack-notifier, swarm-master, swarm-orchestrator, test-writer, ux-designer
+- 19 agent profiles in `packages/core/profiles/`: api-designer, architect, backend-dev, code-reviewer, debugger, doc-generator, frontend-dev, full-auto-coder, judge, orchestrator, performance-engineer, researcher, security-reviewer, slack-notifier, swarm-master, swarm-orchestrator, test-writer, triage-scout, ux-designer
 - 1 example module in `packages/core/modules/example/`
 - Two slash-command plugins in the `zana-marketplace` marketplace: `zana@zana-marketplace` (orchestration + daemon-driven schedules) and `zana-loop@zana-marketplace` (lightweight `/loop`-driven schedules — no daemon required)
 
@@ -152,14 +153,14 @@ Bare-minimum cheat sheet (development, from a clone):
 ## Daemon-only tools and master mode
 
 The default MCP install (`npx -y @zana-ai/mcp` with no env) registers the full
-90-tool surface — the daemon path is first-class (see
-`docs/decisions/0005`). That includes the 24 daemon-path tools (agent lifecycle,
+105-tool surface — the daemon path is first-class (see
+`docs/decisions/0005`). That includes the 27 daemon-path tools (agent lifecycle,
 team start/stop, autopilot, deliberation, P2P inbox) alongside tickets, sprints,
 memory, artifacts, profiles, schedules, and the team-template / event / channel
 surfaces. Two env flags adjust the surface:
 
-- `ZANA_DAEMON_TOOLS=0` — opts OUT to the lean native-only surface (66 tools),
-  hiding the 24 daemon-path tools: `zana_spawn_agent*`, `zana_kill_agent`,
+- `ZANA_DAEMON_TOOLS=0` — opts OUT to the lean native-only surface (78 tools),
+  hiding the 27 daemon-path tools: `zana_spawn_agent*`, `zana_kill_agent`,
   `zana_agent_status`, `zana_agent_result`, `zana_list_agents`,
   `zana_oneshot_query`, `zana_start_team`, `zana_stop_team`, `zana_team_status`,
   `zana_list_running_teams`, `zana_ask_agent`, `zana_check_inbox`,
