@@ -10,6 +10,7 @@ import { buildInteractiveCommand, spawnHeadless } from "./spawner";
 import { selectModel } from "./model-router";
 import { classifySpawnError, isTransientFailure } from "./error-classifier";
 import type { ProbeFailureKind } from "./error-classifier";
+import { ZanaState, type AgentRecord } from "./state";
 import * as crypto from "node:crypto";
 import * as os from "node:os";
 import * as persistence from "../persistence";
@@ -133,7 +134,90 @@ export function _resetRetryScheduler() {
   };
 }
 
-const agents = new Map<string, any>();
+// Pure ZanaState holds all agent records. Runtime childProcess handles are
+// stored in a separate side-table (childProcesses) so the pure state is
+// JSON-serializable and testable without spawning processes. This mirrors
+// herdr's AppState (pure data) vs PaneRuntime (live handles) split.
+const state = new ZanaState();
+const childProcesses = new Map<string, any>();
+
+// Cache of merged agent objects so mutations to agent.childProcess are captured.
+// When code does `const agent = agents.get(id); agent.childProcess = child;`, we
+// need that mutation to persist in childProcesses. Using a Proxy on the returned
+// object would work, but a cache is simpler: get() returns the same reference
+// each time until the agent is explicitly set() or deleted().
+const agentViewCache = new Map<string, any>();
+
+// agents is a Map-compatible view that merges pure state + runtime handles so
+// existing call sites (get/set/delete/values) continue working unchanged.
+const agents = {
+  get(agentId: string): any {
+    const record = state.get(agentId);
+    if (!record) return undefined;
+
+    // Return cached view if available (so mutations persist)
+    if (agentViewCache.has(agentId)) {
+      return agentViewCache.get(agentId);
+    }
+
+    // Create a new merged view that intercepts childProcess mutations
+    const child = childProcesses.get(agentId);
+    const view = { ...record, childProcess: child };
+
+    // Intercept writes to childProcess so they update our side-table
+    Object.defineProperty(view, "childProcess", {
+      get() {
+        return childProcesses.get(agentId);
+      },
+      set(newChild: any) {
+        if (newChild) {
+          childProcesses.set(agentId, newChild);
+        } else {
+          childProcesses.delete(agentId);
+        }
+      },
+      enumerable: true,
+      configurable: true,
+    });
+
+    agentViewCache.set(agentId, view);
+    return view;
+  },
+  set(agentId: string, agent: any): void {
+    // Extract childProcess if present and store it separately
+    const { childProcess, ...pureRecord } = agent;
+    state.set(agentId, pureRecord as AgentRecord);
+    if (childProcess) {
+      childProcesses.set(agentId, childProcess);
+    } else {
+      childProcesses.delete(agentId);
+    }
+    // Invalidate cache so next get() sees updated data
+    agentViewCache.delete(agentId);
+  },
+  delete(agentId: string): boolean {
+    childProcesses.delete(agentId);
+    agentViewCache.delete(agentId);
+    return state.delete(agentId);
+  },
+  values(): IterableIterator<any> {
+    // Merge runtime handles back into the pure records for compatibility
+    const merged = state.list().map((record) => {
+      // Use cached view if available (preserves identity)
+      if (agentViewCache.has(record.id)) {
+        return agentViewCache.get(record.id);
+      }
+      const child = childProcesses.get(record.id);
+      return child ? { ...record, childProcess: child } : record;
+    });
+    return merged.values();
+  },
+};
+
+// Test seam: expose state and childProcesses for test assertions.
+export function _getStateForTest() {
+  return { state, childProcesses };
+}
 
 let changeListeners: Array<(snapshot: any[]) => void> = [];
 
@@ -200,9 +284,11 @@ export function spawnInteractive(profile: any, options: any = {}) {
 
   setTimeout(() => {
     getPtyHost().writeTerminal(terminalId, fullCommand);
-    agent.state = "active";
-    agent.lastAction = "Claude session started";
-    agent.lastActivity = Date.now();
+    // Get the cached agent view so mutations persist
+    const agentView = agents.get(agentId)!;
+    agentView.state = "active";
+    agentView.lastAction = "Claude session started";
+    agentView.lastActivity = Date.now();
     notifyChange();
   }, 300);
 
@@ -527,7 +613,7 @@ export function spawnHeadlessAgent(profile: any, options: any = {}) {
   // and attach all stream/exit monitors. Factored into launchHeadlessChild so a
   // retry re-runs the exact same wiring against a fresh child, reusing the
   // captured session id via `--resume`.
-  launchHeadlessChild(agent, routedProfile, options, { resume: false });
+  launchHeadlessChild(agents.get(agentId)!, routedProfile, options, { resume: false });
 
   notifyChange();
   bus.emit(EVENTS.AGENT_SPAWNED, { agentId, profileId: profile.id, mode: "headless" });
@@ -590,7 +676,7 @@ export function resumeHeadlessAgent(snapshot: any) {
   };
 
   agents.set(agentId, agent);
-  launchHeadlessChild(agent, routedProfile, options, { resume: true });
+  launchHeadlessChild(agents.get(agentId)!, routedProfile, options, { resume: true });
   notifyChange();
   bus.emit(EVENTS.AGENT_SPAWNED, { agentId, profileId: snapshot.profileId, mode: "headless", resumed: true });
 
