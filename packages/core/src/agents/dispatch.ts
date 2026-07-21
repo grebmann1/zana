@@ -533,6 +533,29 @@ export async function handleOrchestratorCommand(payload: any, getWorkspaceFn: an
       return eventBusService.query(filter, params.limit || 50);
     }
 
+    // --- Sequenced event stream (EventHub) ---
+    case "events_after": {
+      const { eventHub } = require("../events/hub");
+      const seq = Number.isFinite(params.seq) ? Math.floor(params.seq) : 0;
+      return eventHub.eventsAfter(seq);
+    }
+    case "events_subscribe": {
+      // MCP is request/response, so "live" tailing is done by polling
+      // events_after; this catch-up returns everything after `seq`, or the
+      // last N buffered events when `seq` is omitted.
+      const { eventHub } = require("../events/hub");
+      if (Number.isFinite(params.seq)) {
+        return eventHub.eventsAfter(Math.floor(params.seq));
+      }
+      const limit = Number.isFinite(params.limit) && params.limit > 0 ? Math.floor(params.limit) : 100;
+      const from = Math.max(0, eventHub.latestSeq() - limit);
+      return eventHub.eventsAfter(from);
+    }
+    case "latest_seq": {
+      const { eventHub } = require("../events/hub");
+      return { latestSeq: eventHub.latestSeq() };
+    }
+
     // --- Checkpoint ---
     case "checkpoint_save": {
       return teamRuntime.checkpointSave(params);

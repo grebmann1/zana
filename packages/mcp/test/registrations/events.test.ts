@@ -29,9 +29,15 @@ function spyCallCore(returnValue: unknown = null) {
 // ─── tool definitions ────────────────────────────────────────────────────────
 
 describe("events tool definitions", () => {
-  it("exposes exactly two tools: zana_event_emit and zana_event_query", () => {
+  it("exposes the event tools including the seq-catch-up trio", () => {
     const names = events.tools.map((t) => t.name);
-    expect(names).toEqual(["zana_event_emit", "zana_event_query"]);
+    expect(names).toEqual([
+      "zana_event_emit",
+      "zana_event_query",
+      "zana_events_subscribe",
+      "zana_events_after",
+      "zana_latest_seq",
+    ]);
   });
 
   it("zana_event_emit requires 'type'", () => {
