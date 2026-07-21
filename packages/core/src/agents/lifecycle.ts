@@ -219,6 +219,18 @@ export function _getStateForTest() {
   return { state, childProcesses };
 }
 
+// [A2 HOOK POINT] Agent status transitions (`agent.state = ...`) — kept as
+// explicit, un-renamed assignments so ticket A2 can slot a
+// `notifyStatusChange(agentId, state, metadata)` call in next to each without
+// restructuring this module. The transition sites are:
+//   - spawnInteractive:      "spawning" -> "active"           (deferred PTY write)
+//   - updateAgentFromHook:   -> "idle" / "active" / "terminated" (Stop / SessionStart / SessionEnd)
+//   - killAgent:             -> "terminated"
+//   - launchHeadlessChild:   -> "error" (spawn/stream failure)
+//   - headless exit handler: -> "terminated" (code 0) / "errored" (non-zero)
+//   - maybeScheduleTransientRetry: -> "retrying"
+// A2: hook after each assignment, before the corresponding notifyChange().
+
 let changeListeners: Array<(snapshot: any[]) => void> = [];
 
 let snapshotTimer: any = null;
