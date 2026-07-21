@@ -171,19 +171,130 @@ describe("ZanaState integration — invariants", () => {
       prompt: "test task",
       cwd: "/test/dir",
     });
-    
+
     const originalAgent = getAgent(agentId);
     expect(originalAgent!.childProcess).toBeDefined();
-    
+
     const { state } = _getStateForTest();
     const serialized = state.serialize();
     const json = JSON.stringify(serialized);
     const parsed = JSON.parse(json);
-    
+
     const restoredRecord = parsed.agents[agentId];
     expect(restoredRecord.id).toBe(originalAgent!.id);
     expect(restoredRecord.prompt).toBe(originalAgent!.prompt);
     expect(restoredRecord.cwd).toBe(originalAgent!.cwd);
     expect(restoredRecord.childProcess).toBeUndefined();
+  });
+});
+
+// Regression: the agent view returned by get()/values() must be WRITE-THROUGH
+// to the underlying ZanaState record. The prior implementation returned a
+// shallow copy ({ ...record, childProcess }) and cached it, so every field
+// mutation EXCEPT childProcess landed on the copy and was silently dropped —
+// state.serialize() then returned stale initial snapshots, breaking the
+// restart-survival foundation and the "single source of truth" contract.
+// These tests fail on the shallow-copy code and pass on the proxy fix.
+describe("ZanaState integration — write-through views", () => {
+  beforeEach(() => {
+    const { state, childProcesses } = _getStateForTest();
+    for (const id of state.list().map((r) => r.id)) {
+      state.delete(id);
+      childProcesses.delete(id);
+    }
+  });
+
+  it("post-spawn field mutations persist into ZanaState and serialize()", () => {
+    const { agentId } = spawnHeadlessAgent(PROFILE, { prompt: "test task" });
+
+    // Mutate the full set of post-spawn fields real call sites touch.
+    const agent = getAgent(agentId)!;
+    agent.claudeSessionId = "sess-abc123";
+    agent.result = "final answer";
+    agent.state = "terminated";
+    agent.tokenCount = 4321;
+    agent.tokensIn = 111;
+    agent.tokensOut = 222;
+    agent.retryAttempts = 2;
+    agent.lastActivity = 1234567890;
+
+    // 1) The record held inside ZanaState reflects every mutation.
+    const { state } = _getStateForTest();
+    const record = state.get(agentId)!;
+    expect(record.claudeSessionId).toBe("sess-abc123");
+    expect(record.result).toBe("final answer");
+    expect(record.state).toBe("terminated");
+    expect(record.tokenCount).toBe(4321);
+    expect(record.tokensIn).toBe(111);
+    expect(record.tokensOut).toBe(222);
+    expect(record.retryAttempts).toBe(2);
+    expect(record.lastActivity).toBe(1234567890);
+
+    // 2) serialize() (the restart-survival snapshot) reflects them too — NOT
+    //    the initial spawn values.
+    const snap = state.serialize().agents[agentId];
+    expect(snap.claudeSessionId).toBe("sess-abc123");
+    expect(snap.result).toBe("final answer");
+    expect(snap.state).toBe("terminated");
+    expect(snap.tokenCount).toBe(4321);
+    expect(snap.tokensIn).toBe(111);
+    expect(snap.tokensOut).toBe(222);
+    expect(snap.retryAttempts).toBe(2);
+    expect(snap.lastActivity).toBe(1234567890);
+  });
+
+  it("childProcess stays out of serialize() and only touches the side-table", () => {
+    const { agentId } = spawnHeadlessAgent(PROFILE, { prompt: "test task" });
+    const { state, childProcesses } = _getStateForTest();
+
+    // childProcess must never appear in the pure serialized state.
+    const snap = state.serialize().agents[agentId];
+    expect(snap.childProcess).toBeUndefined();
+    expect("childProcess" in state.get(agentId)!).toBe(false);
+
+    // Setting a new child updates ONLY the side-table (not the record).
+    const agent = getAgent(agentId)!;
+    const fakeChild = { pid: 9999 };
+    agent.childProcess = fakeChild;
+    expect(childProcesses.get(agentId)).toBe(fakeChild);
+    expect("childProcess" in state.get(agentId)!).toBe(false);
+    expect(state.serialize().agents[agentId].childProcess).toBeUndefined();
+
+    // Clearing it removes it from the side-table, still never touching state.
+    agent.childProcess = null;
+    expect(childProcesses.has(agentId)).toBe(false);
+    expect("childProcess" in state.get(agentId)!).toBe(false);
+  });
+
+  it("spreading a view separates childProcess from the pure fields", () => {
+    const { agentId } = spawnHeadlessAgent(PROFILE, { prompt: "test task" });
+    const agent = getAgent(agentId)!;
+
+    const { childProcess, ...pure } = agent;
+    expect(childProcess).toBeDefined();
+    expect(childProcess).toBe(lastChild);
+    // The spread rest object carries the record fields but NOT childProcess.
+    expect(pure.id).toBe(agentId);
+    expect(pure.prompt).toBe("test task");
+    expect("childProcess" in pure).toBe(false);
+  });
+
+  it("values() yields write-through objects that persist into ZanaState", () => {
+    const { agentId } = spawnHeadlessAgent(PROFILE, { prompt: "task via values" });
+
+    // listAgents() is Array.from(agents.values()).
+    const fromValues = listAgents().find((a) => a.id === agentId)!;
+    expect(fromValues).toBeDefined();
+
+    fromValues.state = "idle";
+    fromValues.lastAction = "mutated via values()";
+    fromValues.tokenCount = 777;
+
+    const { state } = _getStateForTest();
+    const record = state.get(agentId)!;
+    expect(record.state).toBe("idle");
+    expect(record.lastAction).toBe("mutated via values()");
+    expect(record.tokenCount).toBe(777);
+    expect(state.serialize().agents[agentId].tokenCount).toBe(777);
   });
 });

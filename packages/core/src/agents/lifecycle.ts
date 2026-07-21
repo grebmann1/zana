@@ -141,50 +141,101 @@ export function _resetRetryScheduler() {
 const state = new ZanaState();
 const childProcesses = new Map<string, any>();
 
-// Cache of merged agent objects so mutations to agent.childProcess are captured.
-// When code does `const agent = agents.get(id); agent.childProcess = child;`, we
-// need that mutation to persist in childProcesses. Using a Proxy on the returned
-// object would work, but a cache is simpler: get() returns the same reference
-// each time until the agent is explicitly set() or deleted().
-const agentViewCache = new Map<string, any>();
+// The synthetic key that merges the runtime child-process handle into an agent
+// view. It lives in the childProcesses side-table, NEVER in the pure record, so
+// ZanaState stays JSON-serializable. Every read/write of this key on a view is
+// routed to the side-table; all OTHER keys pass straight through to the record.
+const CHILD_PROCESS_KEY = "childProcess";
+
+// Build a write-through Proxy over the ACTUAL AgentRecord stored in ZanaState.
+// Because ZanaState's Map holds records by reference, in-place mutation through
+// the proxy (`agent.result = ...`, `agent.state = "terminated"`, `agent.pid =
+// ...`) lands directly on the record, so state.serialize() reflects it
+// immediately — the "single source of truth" contract. The lone exception is
+// `childProcess`, which reads/writes the childProcesses side-table so the live
+// handle never enters the pure/serializable state.
+function makeAgentView(agentId: string, record: AgentRecord): any {
+  return new Proxy(record, {
+    get(target, prop, receiver) {
+      if (prop === CHILD_PROCESS_KEY) return childProcesses.get(agentId);
+      return Reflect.get(target, prop, receiver);
+    },
+    set(target, prop, value, receiver) {
+      if (prop === CHILD_PROCESS_KEY) {
+        if (value) {
+          childProcesses.set(agentId, value);
+        } else {
+          childProcesses.delete(agentId);
+        }
+        return true;
+      }
+      return Reflect.set(target, prop, value, receiver);
+    },
+    has(target, prop) {
+      if (prop === CHILD_PROCESS_KEY) return childProcesses.has(agentId);
+      return Reflect.has(target, prop);
+    },
+    deleteProperty(target, prop) {
+      if (prop === CHILD_PROCESS_KEY) {
+        childProcesses.delete(agentId);
+        return true;
+      }
+      return Reflect.deleteProperty(target, prop);
+    },
+    ownKeys(target) {
+      const keys = Reflect.ownKeys(target);
+      // Surface childProcess for spread/enumeration only when a handle exists,
+      // so `const { childProcess, ...pure } = agent` and Object.keys() behave
+      // like the old merged-object view.
+      if (childProcesses.has(agentId) && !keys.includes(CHILD_PROCESS_KEY)) {
+        keys.push(CHILD_PROCESS_KEY);
+      }
+      return keys;
+    },
+    getOwnPropertyDescriptor(target, prop) {
+      if (prop === CHILD_PROCESS_KEY) {
+        if (!childProcesses.has(agentId)) return undefined;
+        // configurable:true is required by the Proxy invariants for a key that
+        // is not an own property of the target object.
+        return {
+          value: childProcesses.get(agentId),
+          writable: true,
+          enumerable: true,
+          configurable: true,
+        };
+      }
+      return Reflect.getOwnPropertyDescriptor(target, prop);
+    },
+  });
+}
+
+// Cache of write-through views, keyed by agentId, so repeated get()/values()
+// return a stable proxy reference. The cache self-heals if the underlying
+// record object is replaced (e.g. by set()): a cached view is reused only while
+// it still wraps the record currently held in ZanaState.
+const agentViewCache = new Map<string, { record: AgentRecord; view: any }>();
+
+function getAgentView(agentId: string, record: AgentRecord): any {
+  const cached = agentViewCache.get(agentId);
+  if (cached && cached.record === record) return cached.view;
+  const view = makeAgentView(agentId, record);
+  agentViewCache.set(agentId, { record, view });
+  return view;
+}
 
 // agents is a Map-compatible view that merges pure state + runtime handles so
-// existing call sites (get/set/delete/values) continue working unchanged.
+// existing call sites (get/set/delete/values) continue working unchanged. Views
+// are write-through proxies: EVERY field mutation (except childProcess) persists
+// into ZanaState, so serialize() never returns a stale snapshot.
 const agents = {
   get(agentId: string): any {
     const record = state.get(agentId);
     if (!record) return undefined;
-
-    // Return cached view if available (so mutations persist)
-    if (agentViewCache.has(agentId)) {
-      return agentViewCache.get(agentId);
-    }
-
-    // Create a new merged view that intercepts childProcess mutations
-    const child = childProcesses.get(agentId);
-    const view = { ...record, childProcess: child };
-
-    // Intercept writes to childProcess so they update our side-table
-    Object.defineProperty(view, "childProcess", {
-      get() {
-        return childProcesses.get(agentId);
-      },
-      set(newChild: any) {
-        if (newChild) {
-          childProcesses.set(agentId, newChild);
-        } else {
-          childProcesses.delete(agentId);
-        }
-      },
-      enumerable: true,
-      configurable: true,
-    });
-
-    agentViewCache.set(agentId, view);
-    return view;
+    return getAgentView(agentId, record);
   },
   set(agentId: string, agent: any): void {
-    // Extract childProcess if present and store it separately
+    // Extract childProcess if present and store it separately so it never
+    // enters the pure record or its JSON serialization.
     const { childProcess, ...pureRecord } = agent;
     state.set(agentId, pureRecord as AgentRecord);
     if (childProcess) {
@@ -192,7 +243,7 @@ const agents = {
     } else {
       childProcesses.delete(agentId);
     }
-    // Invalidate cache so next get() sees updated data
+    // Invalidate cache so next get() wraps the freshly-stored record.
     agentViewCache.delete(agentId);
   },
   delete(agentId: string): boolean {
@@ -201,16 +252,10 @@ const agents = {
     return state.delete(agentId);
   },
   values(): IterableIterator<any> {
-    // Merge runtime handles back into the pure records for compatibility
-    const merged = state.list().map((record) => {
-      // Use cached view if available (preserves identity)
-      if (agentViewCache.has(record.id)) {
-        return agentViewCache.get(record.id);
-      }
-      const child = childProcesses.get(record.id);
-      return child ? { ...record, childProcess: child } : record;
-    });
-    return merged.values();
+    // Yield the same write-through proxies get() returns, so mutating a
+    // values() element persists into ZanaState too.
+    const views = state.list().map((record) => getAgentView(record.id, record));
+    return views.values();
   },
 };
 
