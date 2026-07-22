@@ -46,6 +46,7 @@ import {
   listAgents,
   _getStateForTest,
 } from "@zana-ai/core/src/agents/lifecycle.ts";
+import { ZanaState } from "@zana-ai/core/src/agents/state.ts";
 import * as moduleConfig from "@zana-ai/core/src/modules/config.ts";
 
 const PROFILE = {
@@ -241,6 +242,27 @@ describe("ZanaState integration — write-through views", () => {
     expect(snap.tokensOut).toBe(222);
     expect(snap.retryAttempts).toBe(2);
     expect(snap.lastActivity).toBe(1234567890);
+
+    // 3) A full serialize -> JSON -> fromSerialized round-trip (the actual
+    //    restart-survival path) restores the MUTATED values, proving the
+    //    single-source-of-truth snapshot survives a process restart — NOT the
+    //    stale initial spawn snapshot the old shallow-copy view produced.
+    const restored = ZanaState.fromSerialized(
+      JSON.parse(JSON.stringify(state.serialize())),
+    );
+    expect(() => restored.assertInvariantsForTest()).not.toThrow();
+    const restoredRecord = restored.get(agentId)!;
+    expect(restoredRecord.claudeSessionId).toBe("sess-abc123");
+    expect(restoredRecord.result).toBe("final answer");
+    expect(restoredRecord.state).toBe("terminated");
+    expect(restoredRecord.tokenCount).toBe(4321);
+    expect(restoredRecord.tokensIn).toBe(111);
+    expect(restoredRecord.tokensOut).toBe(222);
+    expect(restoredRecord.retryAttempts).toBe(2);
+    expect(restoredRecord.lastActivity).toBe(1234567890);
+    // childProcess never enters the serialized snapshot, so it is absent after
+    // a restart round-trip.
+    expect("childProcess" in restoredRecord).toBe(false);
   });
 
   it("childProcess stays out of serialize() and only touches the side-table", () => {
