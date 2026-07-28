@@ -42,7 +42,7 @@ function parseFrontmatter(raw) {
 
   const frontmatterStr = match[1];
   const content = raw.slice(match[0].length).replace(/^\r?\n/, "");
-  const meta = {};
+  const meta: any = {};
 
   const lines = frontmatterStr.split(/\r?\n/);
   let currentKey = null;
@@ -153,7 +153,7 @@ export function createPlan({ title, content, createdBy, linkedTickets, tags }) {
  * List plans (frontmatter only, no content).
  * Optional filter: { status, tag, createdBy }
  */
-export function listPlans(filter = {}) {
+export function listPlans(filter: any = {}) {
   ensureDir();
 
   try {
@@ -219,7 +219,7 @@ export function getPlan(id) {
  * Update an existing plan's frontmatter and/or content.
  * Returns the updated plan or null if not found.
  */
-export function updatePlan(id, updates) {
+export function updatePlan(id, updates: any) {
   const existing = getPlan(id);
   if (!existing) return null;
 

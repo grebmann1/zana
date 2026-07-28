@@ -100,7 +100,7 @@ export function applySchemaDefaults(moduleId, schema) {
   if (!cfg.modules[moduleId]) cfg.modules[moduleId] = { enabled: true, config: {} };
   const mc = cfg.modules[moduleId];
   if (!mc.config) mc.config = {};
-  for (const [key, def] of Object.entries(schema)) {
+  for (const [key, def] of Object.entries(schema) as [string, any][]) {
     if (mc.config[key] === undefined && def.default !== undefined) {
       mc.config[key] = def.default;
     }

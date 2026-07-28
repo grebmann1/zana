@@ -5,8 +5,10 @@ const path = require("node:path");
 const fs = require("node:fs");
 const os = require("node:os");
 
-// ABI compatibility check — better-sqlite3 v11 ships a prebuilt .node binary for
-// ABI 127 (Node 22). Fail loudly if running under an incompatible Node version.
+// ABI compatibility check — better-sqlite3 ships a prebuilt .node binary for
+// ABI 127 (Node 22), matching the `volta.node` pin in the root package.json.
+// Fail loudly if running under an incompatible Node version. Keep EXPECTED_*
+// in lockstep with that pin and with scripts/check-node.js.
 const EXPECTED_NODE_MAJOR = 22;
 const EXPECTED_ABI = 127;
 const currentNodeMajor = parseInt(process.versions.node.split('.')[0], 10);
@@ -18,7 +20,7 @@ if (currentNodeMajor !== EXPECTED_NODE_MAJOR || currentABI !== EXPECTED_ABI) {
     `  Expected: Node ${EXPECTED_NODE_MAJOR} (ABI ${EXPECTED_ABI})\n` +
     `  Detected: Node ${currentNodeMajor} (ABI ${currentABI})\n` +
     `\n` +
-    `The daemon requires Node ${EXPECTED_NODE_MAJOR} because better-sqlite3 v11 ships a\n` +
+    `The daemon requires Node ${EXPECTED_NODE_MAJOR} because better-sqlite3 ships a\n` +
     `prebuilt native binary compiled for ABI ${EXPECTED_ABI}. Running under a different\n` +
     `Node version causes MODULE_VERSION mismatch errors.\n` +
     `\n` +

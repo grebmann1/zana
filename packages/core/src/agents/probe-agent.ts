@@ -130,7 +130,7 @@ async function _runProbeLeg(
   prompt: string,
   timeoutMs: number,
   validate: (output: string | null) => string | null, // returns failure reason or null on success
-  deps: Required<ProbeDeps>,
+  deps: Required<Pick<ProbeDeps, "spawnHeadlessAgent" | "getAgent" | "killAgent">>,
 ): Promise<ProbeLegResult> {
   const started = Date.now();
   const deadline = started + timeoutMs;

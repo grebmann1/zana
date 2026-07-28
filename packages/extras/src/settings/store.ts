@@ -119,7 +119,7 @@ export function getEnvForProvider(providerId) {
   const config = providers[providerId];
   if (!config) return {};
 
-  const env = {};
+  const env: any = {};
 
   if (providerId === "anthropic") {
     if (config.apiKey) env.ANTHROPIC_API_KEY = config.apiKey;

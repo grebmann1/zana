@@ -118,7 +118,7 @@ export function init() {
   });
 }
 
-export function startRun({ teamId, teamName, workspace, daemonId, orchestratorAgentId }) {
+export function startRun({ teamId, teamName, workspace, daemonId, orchestratorAgentId }: any) {
   const id = crypto.randomUUID();
   currentRun = {
     id,

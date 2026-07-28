@@ -25,7 +25,7 @@ export function addEvent(event) {
   }
 }
 
-export function query({ since, daemonId, type, limit } = {}) {
+export function query({ since, daemonId, type, limit }: any = {}) {
   let result = events;
 
   if (since) {

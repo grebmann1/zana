@@ -10,6 +10,7 @@ import { buildInteractiveCommand, spawnHeadless } from "./spawner";
 import { selectModel } from "./model-router";
 import { classifySpawnError, isTransientFailure } from "./error-classifier";
 import type { ProbeFailureKind } from "./error-classifier";
+import { ZanaState, type AgentRecord } from "./state";
 import * as crypto from "node:crypto";
 import * as os from "node:os";
 import * as persistence from "../persistence";
@@ -133,7 +134,147 @@ export function _resetRetryScheduler() {
   };
 }
 
-const agents = new Map<string, any>();
+// Pure ZanaState holds all agent records. Runtime childProcess handles are
+// stored in a separate side-table (childProcesses) so the pure state is
+// JSON-serializable and testable without spawning processes. This mirrors
+// herdr's AppState (pure data) vs PaneRuntime (live handles) split.
+const state = new ZanaState();
+const childProcesses = new Map<string, any>();
+
+// The synthetic key that merges the runtime child-process handle into an agent
+// view. It lives in the childProcesses side-table, NEVER in the pure record, so
+// ZanaState stays JSON-serializable. Every read/write of this key on a view is
+// routed to the side-table; all OTHER keys pass straight through to the record.
+const CHILD_PROCESS_KEY = "childProcess";
+
+// Build a write-through Proxy over the ACTUAL AgentRecord stored in ZanaState.
+// Because ZanaState's Map holds records by reference, in-place mutation through
+// the proxy (`agent.result = ...`, `agent.state = "terminated"`, `agent.pid =
+// ...`) lands directly on the record, so state.serialize() reflects it
+// immediately — the "single source of truth" contract. The lone exception is
+// `childProcess`, which reads/writes the childProcesses side-table so the live
+// handle never enters the pure/serializable state.
+function makeAgentView(agentId: string, record: AgentRecord): any {
+  return new Proxy(record, {
+    get(target, prop, receiver) {
+      if (prop === CHILD_PROCESS_KEY) return childProcesses.get(agentId);
+      return Reflect.get(target, prop, receiver);
+    },
+    set(target, prop, value, receiver) {
+      if (prop === CHILD_PROCESS_KEY) {
+        if (value) {
+          childProcesses.set(agentId, value);
+        } else {
+          childProcesses.delete(agentId);
+        }
+        return true;
+      }
+      return Reflect.set(target, prop, value, receiver);
+    },
+    has(target, prop) {
+      if (prop === CHILD_PROCESS_KEY) return childProcesses.has(agentId);
+      return Reflect.has(target, prop);
+    },
+    deleteProperty(target, prop) {
+      if (prop === CHILD_PROCESS_KEY) {
+        childProcesses.delete(agentId);
+        return true;
+      }
+      return Reflect.deleteProperty(target, prop);
+    },
+    ownKeys(target) {
+      const keys = Reflect.ownKeys(target);
+      // Surface childProcess for spread/enumeration only when a handle exists,
+      // so `const { childProcess, ...pure } = agent` and Object.keys() behave
+      // like the old merged-object view.
+      if (childProcesses.has(agentId) && !keys.includes(CHILD_PROCESS_KEY)) {
+        keys.push(CHILD_PROCESS_KEY);
+      }
+      return keys;
+    },
+    getOwnPropertyDescriptor(target, prop) {
+      if (prop === CHILD_PROCESS_KEY) {
+        if (!childProcesses.has(agentId)) return undefined;
+        // configurable:true is required by the Proxy invariants for a key that
+        // is not an own property of the target object.
+        return {
+          value: childProcesses.get(agentId),
+          writable: true,
+          enumerable: true,
+          configurable: true,
+        };
+      }
+      return Reflect.getOwnPropertyDescriptor(target, prop);
+    },
+  });
+}
+
+// Cache of write-through views, keyed by agentId, so repeated get()/values()
+// return a stable proxy reference. The cache self-heals if the underlying
+// record object is replaced (e.g. by set()): a cached view is reused only while
+// it still wraps the record currently held in ZanaState.
+const agentViewCache = new Map<string, { record: AgentRecord; view: any }>();
+
+function getAgentView(agentId: string, record: AgentRecord): any {
+  const cached = agentViewCache.get(agentId);
+  if (cached && cached.record === record) return cached.view;
+  const view = makeAgentView(agentId, record);
+  agentViewCache.set(agentId, { record, view });
+  return view;
+}
+
+// agents is a Map-compatible view that merges pure state + runtime handles so
+// existing call sites (get/set/delete/values) continue working unchanged. Views
+// are write-through proxies: EVERY field mutation (except childProcess) persists
+// into ZanaState, so serialize() never returns a stale snapshot.
+const agents = {
+  get(agentId: string): any {
+    const record = state.get(agentId);
+    if (!record) return undefined;
+    return getAgentView(agentId, record);
+  },
+  set(agentId: string, agent: any): void {
+    // Extract childProcess if present and store it separately so it never
+    // enters the pure record or its JSON serialization.
+    const { childProcess, ...pureRecord } = agent;
+    state.set(agentId, pureRecord as AgentRecord);
+    if (childProcess) {
+      childProcesses.set(agentId, childProcess);
+    } else {
+      childProcesses.delete(agentId);
+    }
+    // Invalidate cache so next get() wraps the freshly-stored record.
+    agentViewCache.delete(agentId);
+  },
+  delete(agentId: string): boolean {
+    childProcesses.delete(agentId);
+    agentViewCache.delete(agentId);
+    return state.delete(agentId);
+  },
+  values(): IterableIterator<any> {
+    // Yield the same write-through proxies get() returns, so mutating a
+    // values() element persists into ZanaState too.
+    const views = state.list().map((record) => getAgentView(record.id, record));
+    return views.values();
+  },
+};
+
+// Test seam: expose state and childProcesses for test assertions.
+export function _getStateForTest() {
+  return { state, childProcesses };
+}
+
+// [A2 HOOK POINT] Agent status transitions (`agent.state = ...`) — kept as
+// explicit, un-renamed assignments so ticket A2 can slot a
+// `notifyStatusChange(agentId, state, metadata)` call in next to each without
+// restructuring this module. The transition sites are:
+//   - spawnInteractive:      "spawning" -> "active"           (deferred PTY write)
+//   - updateAgentFromHook:   -> "idle" / "active" / "terminated" (Stop / SessionStart / SessionEnd)
+//   - killAgent:             -> "terminated"
+//   - launchHeadlessChild:   -> "error" (spawn/stream failure)
+//   - headless exit handler: -> "terminated" (code 0) / "errored" (non-zero)
+//   - maybeScheduleTransientRetry: -> "retrying"
+// A2: hook after each assignment, before the corresponding notifyChange().
 
 let changeListeners: Array<(snapshot: any[]) => void> = [];
 
@@ -200,9 +341,11 @@ export function spawnInteractive(profile: any, options: any = {}) {
 
   setTimeout(() => {
     getPtyHost().writeTerminal(terminalId, fullCommand);
-    agent.state = "active";
-    agent.lastAction = "Claude session started";
-    agent.lastActivity = Date.now();
+    // Get the cached agent view so mutations persist
+    const agentView = agents.get(agentId)!;
+    agentView.state = "active";
+    agentView.lastAction = "Claude session started";
+    agentView.lastActivity = Date.now();
     notifyChange();
   }, 300);
 
@@ -527,7 +670,7 @@ export function spawnHeadlessAgent(profile: any, options: any = {}) {
   // and attach all stream/exit monitors. Factored into launchHeadlessChild so a
   // retry re-runs the exact same wiring against a fresh child, reusing the
   // captured session id via `--resume`.
-  launchHeadlessChild(agent, routedProfile, options, { resume: false });
+  launchHeadlessChild(agents.get(agentId)!, routedProfile, options, { resume: false });
 
   notifyChange();
   bus.emit(EVENTS.AGENT_SPAWNED, { agentId, profileId: profile.id, mode: "headless" });
@@ -590,7 +733,7 @@ export function resumeHeadlessAgent(snapshot: any) {
   };
 
   agents.set(agentId, agent);
-  launchHeadlessChild(agent, routedProfile, options, { resume: true });
+  launchHeadlessChild(agents.get(agentId)!, routedProfile, options, { resume: true });
   notifyChange();
   bus.emit(EVENTS.AGENT_SPAWNED, { agentId, profileId: snapshot.profileId, mode: "headless", resumed: true });
 

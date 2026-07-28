@@ -221,7 +221,7 @@ export function assignProfile(ticketId, profileId, assignedBy?) {
 //
 // Appends an `assigned`/`unassigned` audit entry and emits `ticket:updated`.
 // Returns { ok, ticket } (or { error } when the ticket is missing).
-export function setAssignee(ticketId, { profileId, assigneeName } = {}, assignedBy?) {
+export function setAssignee(ticketId, { profileId, assigneeName }: any = {}, assignedBy?) {
   const ticket = ticketStore.getTicket(ticketId);
   if (!ticket) return { error: "ticket not found" };
 

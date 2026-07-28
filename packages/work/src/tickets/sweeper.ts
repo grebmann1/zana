@@ -165,7 +165,7 @@ export function sweepOnce(): { swept: SweepDecision[]; skipped: number; total: n
         // crash-recovered ticket forced to `blocked` by recoverStuckTicket.
         // Auto-cancelling it would silently defeat the human checkpoint, so
         // skip it and let the human resolve (or explicitly cancel) it.
-        if (Array.isArray(ticket.labels) && ticket.labels.includes(HUMAN_GATE_LABEL)) {
+        if (Array.isArray((ticket as any).labels) && (ticket as any).labels.includes(HUMAN_GATE_LABEL)) {
           skipped++;
           continue;
         }

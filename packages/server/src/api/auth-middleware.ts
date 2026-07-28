@@ -17,7 +17,7 @@ export const ALLOWED_ORIGINS = new Set([
   "http://127.0.0.1:3020",
 ]);
 
-export function init(options = {}) {
+export function init(options: any = {}) {
   if (options.token) {
     config = { mode: "static", token: options.token };
     return;

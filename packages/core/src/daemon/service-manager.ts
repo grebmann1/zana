@@ -76,7 +76,7 @@ const macos = {
     return path.join(os.homedir(), 'Library', 'LaunchAgents', `${LABEL}.plist`);
   },
 
-  install(options = {}) {
+  install(options: any = {}) {
     const workspace = path.resolve(options.workspace || process.cwd());
     const port = String(options.port || 47400);
     const label = options.label || LABEL;
@@ -156,7 +156,7 @@ const linux = {
     return path.join(os.homedir(), '.config', 'systemd', 'user', 'zana.service');
   },
 
-  install(options = {}) {
+  install(options: any = {}) {
     const workspace = path.resolve(options.workspace || process.cwd());
     const port = String(options.port || 47400);
 

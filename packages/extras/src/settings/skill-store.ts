@@ -32,7 +32,7 @@ function ensureDir() {
   fs.mkdirSync(SKILLS_DIR(), { recursive: true });
 }
 
-function loadSkillsFromDir(dir, opts = {}) {
+function loadSkillsFromDir(dir, opts: any = {}) {
   const skills = [];
   try {
     const entries = fs.readdirSync(dir, { withFileTypes: true });

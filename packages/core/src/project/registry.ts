@@ -212,7 +212,7 @@ export function getByPath(absPath) {
  * @param {{ name?: string, tags?: string[], color?: string }} [opts]
  * @returns {object} The project entry
  */
-export function importProject(absPath, opts) {
+export function importProject(absPath, opts?) {
   const resolvedPath = path.resolve(absPath);
   const data = readRegistry();
 

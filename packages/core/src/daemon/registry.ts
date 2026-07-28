@@ -31,7 +31,7 @@ export function generateDaemonId() {
   return crypto.randomUUID().slice(0, 8);
 }
 
-export function register({ id, port, apiPort, workspace, headless = false }) {
+export function register({ id, port, apiPort, workspace, headless = false }: any) {
   ensureDir();
   const now = new Date().toISOString();
   const entry: any = {

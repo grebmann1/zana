@@ -1,4 +1,4 @@
-const TIERS = {
+export const TIERS = {
   HAIKU:  "claude-haiku-4-5",
   SONNET: "claude-sonnet-4-6",
   OPUS:   "claude-opus-4-6",
@@ -9,7 +9,7 @@ const OPUS_KEYWORDS   = ["design", "architect", "refactor across", "security"];
 const OPUS_CATEGORIES = ["security"];
 const SONNET_CATEGORIES = ["code-review", "analysis"];
 
-function selectModel(prompt, profileHints = {}) {
+export function selectModel(prompt, profileHints: any = {}) {
   // User override — always respect explicit model
   if (profileHints.model) return profileHints.model;
 

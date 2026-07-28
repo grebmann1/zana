@@ -151,7 +151,7 @@ function buildDefaultConfig(workspaceRoot) {
  * @param {{ force?: boolean, silent?: boolean }} [options]
  * @returns {{ created: boolean, projectPath: string }}
  */
-export function initProjectDir(workspaceRoot, options = {}) {
+export function initProjectDir(workspaceRoot, options: any = {}) {
   const { force = false, silent = false } = options;
   const projectPath = path.join(workspaceRoot, PROJECT_DIR);
   const configPath = path.join(projectPath, "config.json");

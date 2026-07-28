@@ -136,7 +136,7 @@ export function startHookServer(onHook, orchestratorHandler, preferredPort: any 
     });
 
     server.on("error", (err) => {
-      if (err.code === "EADDRINUSE" && attempts < 20) {
+      if ((err as any).code === "EADDRINUSE" && attempts < 20) {
         attempts += 1;
         port += 1;
         try {
@@ -211,7 +211,7 @@ function registerServiceRoutes() {
   });
 
   registerRoute("GET", "/events/query", (_req, res, parsed) => {
-    const filter = {};
+    const filter: any = {};
     if (parsed.query.types) filter.types = parsed.query.types.split(",");
     if (parsed.query.source) filter.source = parsed.query.source;
     if (parsed.query.since) filter.since = parseInt(parsed.query.since, 10);
@@ -224,7 +224,7 @@ function registerServiceRoutes() {
 
   // --- Ticket Routes ---
   registerRoute("GET", "/tickets", (_req, res, parsed) => {
-    const filter = {};
+    const filter: any = {};
     if (parsed.query.status) filter.status = parsed.query.status;
     if (parsed.query.sprintId) filter.sprintId = parsed.query.sprintId;
     if (parsed.query.assigneeId) filter.assigneeId = parsed.query.assigneeId;
@@ -278,7 +278,7 @@ function registerServiceRoutes() {
 
   // --- Sprint Routes ---
   registerRoute("GET", "/sprints", (_req, res, parsed) => {
-    const filter = {};
+    const filter: any = {};
     if (parsed.query.teamId) filter.teamId = parsed.query.teamId;
     if (parsed.query.status) filter.status = parsed.query.status;
     res.statusCode = 200;

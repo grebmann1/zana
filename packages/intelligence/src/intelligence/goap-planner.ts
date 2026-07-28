@@ -51,7 +51,7 @@ export function registerAction(action) {
 
 function parseGoalState(goalDescription) {
   const desc = goalDescription.toLowerCase();
-  const goalState = {};
+  const goalState: any = {};
   for (const [key, keywords] of Object.entries(GOAL_KEYWORDS)) {
     for (const kw of keywords) {
       if (desc.includes(kw)) { goalState[key] = true; break; }
@@ -140,7 +140,7 @@ function buildDAG(actionSequence) {
   return layers;
 }
 
-export function createPlan(goalDescription, options = {}) {
+export function createPlan(goalDescription, options: any = {}) {
   if (!actionRegistry.size) init();
 
   const goalState = options.goalState || parseGoalState(goalDescription);
@@ -202,7 +202,7 @@ async function executeLayer(plan, layerIndex) {
     const planAction = plan.actions.find((a) => a.id === action.id && a.status === "pending");
     if (planAction) { planAction.status = "running"; planAction.agentId = agentId; }
 
-    return waitForAgent(agentId).then((agent) => {
+    return waitForAgent(agentId).then((agent: any) => {
       if (planAction) {
         planAction.status = agent.state === "terminated" ? "completed" : "failed";
         planAction.result = agent.result;

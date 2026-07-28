@@ -573,7 +573,7 @@ async function listTicketRules(restArgs) {
   const apiPort = daemon.port + 1;
   const token = readAuthToken();
 
-  const data = await httpGetJson(apiPort, "/tickets/rules", token);
+  const data: any = await httpGetJson(apiPort, "/tickets/rules", token);
   const rules = (data && data.rules) || [];
   const warnings = (data && data.warnings) || [];
 
@@ -816,7 +816,7 @@ async function scheduleAction(verb, restArgs) {
     process.exit(1);
   }
   const { apiPort, token } = resolveDaemon(getFlagValue(restArgs, "--workspace"));
-  const result = await httpPostJson(apiPort, `/api/schedules/${encodeURIComponent(id)}/${verb}`, {}, token);
+  const result: any = await httpPostJson(apiPort, `/api/schedules/${encodeURIComponent(id)}/${verb}`, {}, token);
   if (verb === "trigger") {
     const status = result?.result?.status || "?";
     console.log(`triggered ${id} → ${status}`);
@@ -861,7 +861,7 @@ async function scheduleBulkAction(verb, restArgs) {
 
 async function scheduleReload(restArgs) {
   const { apiPort, token } = resolveDaemon(getFlagValue(restArgs, "--workspace"));
-  const result = await httpPostJson(apiPort, "/api/schedules/reload", {}, token);
+  const result: any = await httpPostJson(apiPort, "/api/schedules/reload", {}, token);
   console.log(`reload — started=${result.started ?? "?"} skipped=${result.skipped ?? "?"} total=${result.total ?? "?"}`);
 }
 

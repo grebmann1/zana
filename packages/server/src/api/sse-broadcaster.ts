@@ -31,8 +31,8 @@ export const STREAM_EVENTS = [
 const HISTORY_SIZE = 256;
 const history = [];
 
-export function addClient(res, filterTypes, lastEventId) {
-  const client = { res, filterTypes };
+export function addClient(res, filterTypes, lastEventId?) {
+  const client: any = { res, filterTypes };
   clients.add(client);
   res.on("close", () => {
     clients.delete(client);
@@ -64,7 +64,7 @@ export function broadcast(eventType, data) {
   if (history.length >= HISTORY_SIZE) history.shift();
   history.push({ id, type: eventType, raw });
 
-  for (const client of clients) {
+  for (const client of clients as Iterable<any>) {
     if (client.filterTypes && !client.filterTypes.includes(eventType)) continue;
     try {
       client.res.write(raw);
@@ -76,7 +76,7 @@ export function broadcast(eventType, data) {
 
 function sendPing() {
   const payload = `: ping ${Date.now()}\n\n`;
-  for (const client of clients) {
+  for (const client of clients as Iterable<any>) {
     try {
       client.res.write(payload);
     } catch {

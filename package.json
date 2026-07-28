@@ -9,7 +9,7 @@
   },
   "private": true,
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "volta": {
     "node": "22.22.3"
@@ -35,6 +35,8 @@
     "release": "bash ./scripts/release.sh",
     "release:dry": "bash ./scripts/release.sh --dry-run",
     "lint": "eslint",
+    "check:node": "node scripts/check-node.js",
+    "pretest": "node scripts/check-node.js",
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "npm run typecheck:runtime",
