@@ -147,19 +147,19 @@ function labelScore(ticketLabels, profileOutcomes) {
 
 function keywordScore(ticketKeywords, profileOutcomes) {
   if (!ticketKeywords.length || !profileOutcomes.length) return 0;
-  const successKeywordCounts = {};
+  const successKeywordCounts: Record<string, number> = {};
   let totalDocs = 0;
   for (const o of profileOutcomes) {
     if (!o.success) continue;
     totalDocs++;
     const seen = new Set(o.keywords);
-    for (const kw of seen) successKeywordCounts[kw] = (successKeywordCounts[kw] || 0) + 1;
+    for (const kw of seen as Iterable<string>) successKeywordCounts[kw] = (successKeywordCounts[kw] || 0) + 1;
   }
   if (!totalDocs) return 0;
 
   let score = 0;
   const ticketSet = new Set(ticketKeywords);
-  for (const kw of ticketSet) {
+  for (const kw of ticketSet as Iterable<string>) {
     if (successKeywordCounts[kw]) {
       // TF-IDF-like: higher score for rarer keywords that match
       const idf = Math.log((totalDocs + 1) / (successKeywordCounts[kw] + 1)) + 1;

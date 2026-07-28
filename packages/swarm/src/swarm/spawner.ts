@@ -25,7 +25,7 @@ export function spawnSubDaemon({ teamId, workspace, prompt, masterPort, masterDa
   const args = [headlessScript, workspace];
   if (teamId) args.push(`--team=${teamId}`);
 
-  const env = {
+  const env: any = {
     ...process.env,
     ZANA_MASTER_PORT: String(masterPort),
     ZANA_MASTER_ID: masterId || "",

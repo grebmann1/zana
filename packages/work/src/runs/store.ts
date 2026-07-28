@@ -46,7 +46,7 @@ function migrateRun(run) {
   return run;
 }
 
-export function listRuns({ limit = 50, offset = 0, status } = {}) {
+export function listRuns({ limit = 50, offset = 0, status }: any = {}) {
   ensureDir();
   try {
     const files = fs.readdirSync(RUNS_DIR()).filter((f) => f.endsWith(".json"));

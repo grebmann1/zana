@@ -76,7 +76,7 @@ export function appendEvent(event) {
   fs.appendFileSync(getEventsFile(), line, "utf8");
 }
 
-export function queryEvents(filter = {}, limit = 100) {
+export function queryEvents(filter: any = {}, limit = 100) {
   try {
     const raw = fs.readFileSync(getEventsFile(), "utf8");
     const lines = raw.split("\n").filter(Boolean);

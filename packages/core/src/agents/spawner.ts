@@ -130,7 +130,7 @@ function validateProfile(profile) {
   }
 }
 
-export function buildClaudeArgs(profile, options = {}) {
+export function buildClaudeArgs(profile, options: any = {}) {
   validateProfile(profile);
   const args = [];
 
@@ -260,7 +260,7 @@ function resolveOrchestratorMcpPath() {
   }
 }
 
-function writeTempMcpConfig(profile, options = {}) {
+function writeTempMcpConfig(profile, options: any = {}) {
   if (!profile.mcpConfig) return null;
   const dir = workspaceContext.isInitialized()
     ? workspaceContext.getProjectPaths().tmpDir
@@ -268,9 +268,9 @@ function writeTempMcpConfig(profile, options = {}) {
   fs.mkdirSync(dir, { recursive: true });
 
   // Resolve placeholders in MCP config
-  const resolved = JSON.parse(JSON.stringify(profile.mcpConfig));
+  const resolved: any = JSON.parse(JSON.stringify(profile.mcpConfig));
   const orchestratorMcpPath = resolveOrchestratorMcpPath();
-  for (const [, server] of Object.entries(resolved)) {
+  for (const [, server] of Object.entries(resolved) as [string, any][]) {
     if (server.args) {
       server.args = server.args.map((arg) =>
         arg === "__ORCHESTRATOR_MCP_PATH__" ? orchestratorMcpPath : arg
@@ -305,13 +305,13 @@ function writeTempMcpConfig(profile, options = {}) {
   return configPath;
 }
 
-export function buildInteractiveCommand(profile, options = {}) {
+export function buildInteractiveCommand(profile, options: any = {}) {
   const claudePath = findClaude();
   const args = buildClaudeArgs(profile, options);
   return { command: claudePath, args };
 }
 
-export function spawnHeadless(profile, options = {}) {
+export function spawnHeadless(profile, options: any = {}) {
   const claudePath = findClaude();
 
   const headlessProfile = { ...profile };
@@ -349,7 +349,7 @@ export function spawnHeadless(profile, options = {}) {
     llmEnv = settingsStore.getEnvForProvider(settingsStore.getDefaultProvider());
   }
 
-  const workspaceEnv = {};
+  const workspaceEnv: any = {};
   if (workspaceContext.isInitialized()) {
     workspaceEnv.ZANA_WORKSPACE = workspaceContext.getWorkspaceRoot();
     workspaceEnv.ZANA_DIR = workspaceContext.getProjectDir();
@@ -375,7 +375,7 @@ export function spawnHeadless(profile, options = {}) {
   return child;
 }
 
-export function spawnOneShot(profile, prompt, options = {}) {
+export function spawnOneShot(profile, prompt, options: any = {}) {
   const claudePath = findClaude();
   const oneShotProfile = { ...profile };
   if (!oneShotProfile.permissionMode) {
@@ -396,7 +396,7 @@ export function spawnOneShot(profile, prompt, options = {}) {
     llmEnv = settingsStore.getEnvForProvider(settingsStore.getDefaultProvider());
   }
 
-  const workspaceEnv = {};
+  const workspaceEnv: any = {};
   if (workspaceContext.isInitialized()) {
     workspaceEnv.ZANA_WORKSPACE = workspaceContext.getWorkspaceRoot();
     workspaceEnv.ZANA_DIR = workspaceContext.getProjectDir();

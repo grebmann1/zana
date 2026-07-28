@@ -129,7 +129,7 @@ export function rebuildIndex() {
 
 // ─── Tickets ─────────────────────────────────────────────────────────────────
 
-export function listTickets(filter = {}) {
+export function listTickets(filter: any = {}) {
   ensureTicketsDir();
   const dir = getTicketsDir();
   const entries = fs.readdirSync(dir, { withFileTypes: true });
@@ -215,7 +215,7 @@ export function deleteTicket(id) {
 
 // ─── Sprints ─────────────────────────────────────────────────────────────────
 
-export function listSprints(filter = {}) {
+export function listSprints(filter: any = {}) {
   ensureSprintsDir();
   const dir = getSprintsDir();
   const files = fs.readdirSync(dir).filter((f) => f.endsWith(".json") && f !== "_index.json");

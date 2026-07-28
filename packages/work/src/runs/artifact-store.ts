@@ -28,7 +28,7 @@ function ensureDir() {
   fs.mkdirSync(getArtifactsDir(), { recursive: true });
 }
 
-export function listArtifacts(filter = {}) {
+export function listArtifacts(filter: any = {}) {
   ensureDir();
   const artifactsDir = getArtifactsDir();
   try {

@@ -73,7 +73,7 @@ export async function spawnValidatedAgent(agentManager, profile, options, guardr
   if (guardrails.length === 0) {
     const { agentId } = agentManager.spawnHeadlessAgent(profile, options);
     const result = await waitForAgent(agentManager, agentId);
-    return { ...result, agentId, attempts: 1, guardrailsPassed: true };
+    return { ...(result as any), agentId, attempts: 1, guardrailsPassed: true };
   }
 
   const maxRetries = Math.max(
@@ -93,11 +93,11 @@ export async function spawnValidatedAgent(agentManager, profile, options, guardr
 
     const spawnOpts = { ...options, prompt: currentPrompt };
     const { agentId } = agentManager.spawnHeadlessAgent(profile, spawnOpts);
-    const result = await waitForAgent(agentManager, agentId);
+    const result: any = await waitForAgent(agentManager, agentId);
 
     if (!result.success) {
       return {
-        ...result,
+        ...(result as any),
         agentId,
         attempts: attempt + 1,
         guardrailsPassed: false,
@@ -126,7 +126,7 @@ export async function spawnValidatedAgent(agentManager, profile, options, guardr
 
     if (allPassed) {
       return {
-        ...result,
+        ...(result as any),
         agentId,
         attempts: attempt + 1,
         guardrailsPassed: true,
@@ -138,7 +138,7 @@ export async function spawnValidatedAgent(agentManager, profile, options, guardr
       options.prompt = buildRetryPrompt(originalPrompt, feedback, attempt + 1);
     } else {
       return {
-        ...result,
+        ...(result as any),
         agentId,
         attempts: attempt + 1,
         guardrailsPassed: false,

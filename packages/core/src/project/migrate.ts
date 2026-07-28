@@ -45,7 +45,7 @@ export function dryRun(workspaceRoot) {
  * @param {{ dryRun?: boolean, force?: boolean, verbose?: boolean }} [options]
  * @returns {{ copied: number, skipped: number, errors: string[] }}
  */
-export function migrate(workspaceRoot, options = {}) {
+export function migrate(workspaceRoot, options: any = {}) {
   const { dryRun: isDryRun = false, force = false, verbose = false } = options;
 
   const summary = { copied: 0, skipped: 0, errors: [], notes: [] };

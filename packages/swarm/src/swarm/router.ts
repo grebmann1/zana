@@ -292,7 +292,7 @@ export function publishToChannel(channelName, msg) {
   return { ok: true, delivered, subscribers: channel.subscribers.size };
 }
 
-export function getChannelHistory(channelName, opts = {}) {
+export function getChannelHistory(channelName, opts: any = {}) {
   const channel = channels.get(channelName);
   if (!channel) return [];
   const { since, limit } = opts;

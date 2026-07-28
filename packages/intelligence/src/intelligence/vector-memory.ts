@@ -28,8 +28,8 @@ const STOPWORDS = new Set([
 // ─── State ────────────────────────────────────────────────────────────────────
 
 let entries = []; // { id, content, embedding, metadata, tier, createdAt }
-let vocabulary = {}; // term → idf
-let docFreqMap = {}; // term → number of docs containing term
+let vocabulary: Record<string, number> = {}; // term → idf
+let docFreqMap: Record<string, number> = {}; // term → number of docs containing term
 let saveTimer = null;
 let maintainTimer = null;
 let unsubscribe = null;
@@ -71,7 +71,7 @@ function rebuildVocabulary() {
   const totalDocs = entries.length || 1;
   for (const entry of entries) {
     const seen = new Set(tokenize(entry.content));
-    for (const term of seen) docFreqMap[term] = (docFreqMap[term] || 0) + 1;
+    for (const term of seen as Iterable<string>) docFreqMap[term] = (docFreqMap[term] || 0) + 1;
   }
   vocabulary = {};
   for (const term in docFreqMap) {
@@ -79,7 +79,7 @@ function rebuildVocabulary() {
   }
 }
 
-function computeEmbedding(text, useAllTerms) {
+function computeEmbedding(text, useAllTerms?) {
   const tokens = tokenize(text);
   const tf = computeTF(tokens);
   const vec = {};
@@ -166,14 +166,14 @@ export function init() {
   maintainTimer = setInterval(maintain, MAINTAIN_INTERVAL_MS);
 }
 
-export function store({ content, metadata = {}, tier = "episodic" }) {
+export function store({ content, metadata = {}, tier = "episodic" }: any) {
   const id = crypto.randomUUID();
   const createdAt = Date.now();
 
   // Update vocabulary incrementally
   const tokens = new Set(tokenize(content));
   const totalDocs = entries.length + 1;
-  for (const term of tokens) {
+  for (const term of tokens as Iterable<string>) {
     docFreqMap[term] = (docFreqMap[term] || 0) + 1;
     vocabulary[term] = Math.log(1 + totalDocs / (1 + docFreqMap[term]));
   }
@@ -186,7 +186,7 @@ export function store({ content, metadata = {}, tier = "episodic" }) {
   return { id, tier };
 }
 
-export function search(query, options = {}) {
+export function search(query, options: any = {}) {
   const { limit = 10, minScore = 0.1, tier = null, tags = [] } = options;
   const qVec = computeEmbedding(query);
 

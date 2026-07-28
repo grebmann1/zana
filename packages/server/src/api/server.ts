@@ -117,7 +117,7 @@ async function handleRequest(req, res) {
   // --- Events (history query) ---
   if (method === "GET" && pathname === "/events") {
     const eventBusService = _core().events.service;
-    const filter = {};
+    const filter: any = {};
     const typesParam = url.searchParams.get("types");
     if (typesParam) filter.types = typesParam.split(",");
     const sinceParam = url.searchParams.get("since");
@@ -152,9 +152,7 @@ async function handleRequest(req, res) {
     return;
   }
   if (method === "POST" && pathname === "/agents") {
-    const body = (await readBody(req)) as {
-      profileId?: string; prompt?: string; cwd?: string; projectId?: string;
-    };
+    const body: any = await readBody(req);
     const profile = daemon.profileStore.getProfile(body.profileId);
     if (!profile) { json(res, { error: "profile not found" }, 404); return; }
     // Shared confinement with the in-process dispatch path (core agents.spawnCwd):
@@ -215,7 +213,7 @@ async function handleRequest(req, res) {
       return;
     }
     if (method === "PUT") {
-      const body = await readBody(req);
+      const body: any = await readBody(req);
       body.id = profileMatch[1];
       const saved = daemon.profileStore.saveProfile(body);
       json(res, saved);
@@ -228,7 +226,7 @@ async function handleRequest(req, res) {
     }
   }
   if (method === "POST" && pathname === "/profiles") {
-    const body = await readBody(req);
+    const body: any = await readBody(req);
     const saved = daemon.profileStore.saveProfile(body);
     json(res, saved, 201);
     return;
@@ -248,7 +246,7 @@ async function handleRequest(req, res) {
       return;
     }
     if (method === "PUT") {
-      const body = await readBody(req);
+      const body: any = await readBody(req);
       body.id = teamMatch[1];
       daemon.teamStore.saveTeam(body);
       json(res, body);
@@ -261,14 +259,14 @@ async function handleRequest(req, res) {
     }
   }
   if (method === "POST" && pathname === "/teams") {
-    const body = await readBody(req);
+    const body: any = await readBody(req);
     daemon.teamStore.saveTeam(body);
     json(res, body, 201);
     return;
   }
   const teamStartMatch = pathname.match(/^\/teams\/([^/]+)\/start$/);
   if (method === "POST" && teamStartMatch) {
-    const body = await readBody(req);
+    const body: any = await readBody(req);
     // Hard load gate — same one applied at the orchestrator-command boundary.
     // We refuse a melted box outright rather than spawn an orchestrator that
     // burns turns retrying spawn_agent forever (issue #a2a8f209).
@@ -308,9 +306,9 @@ async function handleRequest(req, res) {
     return;
   }
   if (method === "POST" && pathname === "/tickets") {
-    const body = await readBody(req);
+    const body: any = await readBody(req);
     const result = await daemon.agentManager.handleOrchestratorCommand(
-      { action: "ticket_create", ...body, createdBy: body.createdBy || "api" },
+      { action: "ticket_create", ...(body as any), createdBy: body.createdBy || "api" },
       () => daemon.workspace
     );
     json(res, result, 201);
@@ -326,10 +324,10 @@ async function handleRequest(req, res) {
       return;
     }
     if (method === "PUT") {
-      const body = await readBody(req);
+      const body: any = await readBody(req);
       body.ticketId = ticketMatch[1];
       const result = await daemon.agentManager.handleOrchestratorCommand(
-        { action: "ticket_update", ...body },
+        { action: "ticket_update", ...(body as any) },
         () => daemon.workspace
       );
       json(res, result);
@@ -338,7 +336,7 @@ async function handleRequest(req, res) {
   }
   const ticketClaimMatch = pathname.match(/^\/tickets\/([^/]+)\/claim$/);
   if (method === "POST" && ticketClaimMatch) {
-    const body = await readBody(req);
+    const body: any = await readBody(req);
     const result = await daemon.agentManager.handleOrchestratorCommand(
       { action: "ticket_claim", ticketId: ticketClaimMatch[1], agentId: body.agentId || "api", agentName: body.agentName || "API" },
       () => daemon.workspace
@@ -348,7 +346,7 @@ async function handleRequest(req, res) {
   }
   const ticketCompleteMatch = pathname.match(/^\/tickets\/([^/]+)\/complete$/);
   if (method === "POST" && ticketCompleteMatch) {
-    const body = await readBody(req);
+    const body: any = await readBody(req);
     const result = await daemon.agentManager.handleOrchestratorCommand(
       { action: "ticket_complete", ticketId: ticketCompleteMatch[1], resultSummary: body.resultSummary, completedBy: body.completedBy || "api" },
       () => daemon.workspace
@@ -359,7 +357,7 @@ async function handleRequest(req, res) {
   const ticketCommentMatch = pathname.match(/^\/tickets\/([^/]+)\/comment$/);
   if (method === "POST" && ticketCommentMatch) {
     const ticketService = require("@zana-ai/work").tickets.service;
-    const body = await readBody(req);
+    const body: any = await readBody(req);
     ticketService.addComment(ticketCommentMatch[1], body.agentId || "api", body.agentName || "API", body.content);
     json(res, { ok: true });
     return;
@@ -372,7 +370,7 @@ async function handleRequest(req, res) {
     return;
   }
   if (method === "POST" && pathname === "/sprints") {
-    const body = await readBody(req);
+    const body: any = await readBody(req);
     const result = await daemon.agentManager.handleOrchestratorCommand(
       { action: "sprint_create", name: body.name, ticketIds: body.ticketIds },
       () => daemon.workspace
@@ -409,9 +407,9 @@ async function handleRequest(req, res) {
     return;
   }
   if (method === "POST" && pathname === "/artifacts") {
-    const body = await readBody(req);
+    const body: any = await readBody(req);
     const result = await daemon.agentManager.handleOrchestratorCommand(
-      { action: "artifact_create", ...body, createdBy: body.createdBy || "api" },
+      { action: "artifact_create", ...(body as any), createdBy: body.createdBy || "api" },
       () => daemon.workspace
     );
     json(res, result, 201);
@@ -433,7 +431,7 @@ async function handleRequest(req, res) {
     return;
   }
   if (method === "POST" && pathname === "/skills") {
-    const body = await readBody(req);
+    const body: any = await readBody(req);
     const saved = daemon.skillStore.saveSkill(body);
     json(res, saved, 201);
     return;
@@ -461,7 +459,7 @@ async function handleRequest(req, res) {
   }
   if (method === "POST" && pathname === "/settings") {
     const settingsStore = require("@zana-ai/extras").settings.store;
-    const body = await readBody(req);
+    const body: any = await readBody(req);
     const validationErr = settingsStore.validate(body);
     if (validationErr) {
       json(res, { error: "validation_failed", detail: validationErr }, 400);
@@ -499,7 +497,7 @@ async function handleRequest(req, res) {
 
   // --- Orchestrator (legacy passthrough) ---
   if (method === "POST" && pathname === "/orchestrator") {
-    const body = await readBody(req);
+    const body: any = await readBody(req);
     try {
       const result = await daemon.agentManager.handleOrchestratorCommand(body, () => daemon.workspace);
       json(res, result);
@@ -529,7 +527,7 @@ async function handleRequest(req, res) {
     return;
   }
   if (method === "POST" && pathname === "/swarm/inbox") {
-    const body = await readBody(req);
+    const body: any = await readBody(req);
     if (body.toAgentId) {
       if (!AGENT_ID_PATTERN.test(body.toAgentId)) {
         json(res, { ok: false, error: "invalid toAgentId" }, 400);
@@ -541,7 +539,7 @@ async function handleRequest(req, res) {
     return;
   }
   if (method === "POST" && pathname === "/swarm/instruct") {
-    const body = await readBody(req);
+    const body: any = await readBody(req);
     const agents = daemon.agentManager.listAgents();
     const lead = agents.find((a) => a.state === "active" && a.mode === "headless");
     if (!lead) { json(res, { ok: false, error: "no active agent" }, 404); return; }
@@ -551,7 +549,7 @@ async function handleRequest(req, res) {
     return;
   }
   if (method === "POST" && pathname === "/swarm/events") {
-    const body = await readBody(req);
+    const body: any = await readBody(req);
     daemon.swarmEvents.pushEvent(body);
     json(res, { ok: true });
     return;
@@ -566,7 +564,7 @@ async function handleRequest(req, res) {
 
   // --- Task Router (Intelligence) ---
   if (method === "POST" && pathname === "/route") {
-    const body = await readBody(req);
+    const body: any = await readBody(req);
     const results = daemon.taskRouter.route(body);
     json(res, results);
     return;
@@ -576,7 +574,7 @@ async function handleRequest(req, res) {
     return;
   }
   if (method === "POST" && pathname === "/route/outcome") {
-    const body = await readBody(req);
+    const body: any = await readBody(req);
     daemon.taskRouter.recordOutcome(body);
     json(res, { ok: true });
     return;
@@ -584,7 +582,7 @@ async function handleRequest(req, res) {
 
   // --- Vector Memory ---
   if (method === "POST" && pathname === "/memory") {
-    const body = await readBody(req);
+    const body: any = await readBody(req);
     const result = daemon.vectorMemory.store(body);
     json(res, result, 201);
     return;
@@ -620,7 +618,7 @@ async function handleRequest(req, res) {
 
   // --- GOAP Planner ---
   if (method === "POST" && pathname === "/plans") {
-    const body = await readBody(req);
+    const body: any = await readBody(req);
     const plan = daemon.goapPlanner.createPlan(body.goal, body.options);
     json(res, plan, 201);
     return;
@@ -702,7 +700,7 @@ async function handleRequest(req, res) {
       return;
     }
     if (method === "PATCH") {
-      const body = await readBody(req);
+      const body: any = await readBody(req);
       if (body.enabled === true) {
         daemon.moduleLoader.enableModule(moduleMatch[1]);
       } else if (body.enabled === false) {
@@ -725,8 +723,8 @@ async function handleRequest(req, res) {
       return;
     }
     if (method === "PUT") {
-      const body = await readBody(req);
-      let config = {};
+      const body: any = await readBody(req);
+      let config: any = {};
       try { config = JSON.parse(fs.readFileSync(configPath, "utf8")); } catch {}
       config[moduleConfigMatch[1]] = body;
       fs.mkdirSync(path.dirname(configPath), { recursive: true });
@@ -753,7 +751,7 @@ async function handleRequest(req, res) {
   }
   if (method === "POST" && pathname === "/api/schedules") {
     const schedulerService = require("@zana-ai/work").scheduling.service;
-    const body = await readBody(req);
+    const body: any = await readBody(req);
     const schedule = schedulerService.createSchedule(body);
     json(res, schedule, 201);
     return;
@@ -769,7 +767,7 @@ async function handleRequest(req, res) {
       return;
     }
     if (method === "PUT") {
-      const body = await readBody(req);
+      const body: any = await readBody(req);
       const result = schedulerService.updateSchedule(id, body);
       if (result.error) { json(res, result, 404); return; }
       json(res, result);
@@ -820,7 +818,7 @@ async function handleRequest(req, res) {
   // --- Checkpoints ---
   if (method === "GET" && pathname === "/api/checkpoints") {
     const checkpointStore = require("@zana-ai/work").runs.checkpoint.store;
-    const filter = {};
+    const filter: any = {};
     const teamId = url.searchParams.get("teamId");
     if (teamId) filter.teamId = teamId;
     const runId = url.searchParams.get("runId");
@@ -832,7 +830,7 @@ async function handleRequest(req, res) {
   }
   if (method === "POST" && pathname === "/api/checkpoints") {
     const checkpointStore = require("@zana-ai/work").runs.checkpoint.store;
-    const body = await readBody(req);
+    const body: any = await readBody(req);
     const checkpoint = checkpointStore.save(body);
     json(res, checkpoint, 201);
     return;
@@ -864,7 +862,7 @@ async function handleRequest(req, res) {
   // --- Workflows ---
   if (method === "POST" && pathname === "/api/workflows/run") {
     const workflowEngine = require("@zana-ai/work").scheduling.workflowEngine;
-    const body = await readBody(req);
+    const body: any = await readBody(req);
     if (!body.skill && !body.steps) { json(res, { error: "skill or steps required" }, 400); return; }
     const skill = body.skill || { id: body.id || "inline", name: body.name || "inline", steps: body.steps };
     const run = await workflowEngine.executeWorkflow(skill, body.triggerContext || {});
@@ -874,7 +872,7 @@ async function handleRequest(req, res) {
   }
   if (method === "GET" && pathname === "/api/workflows/runs") {
     const workflowEngine = require("@zana-ai/work").scheduling.workflowEngine;
-    const filter = {};
+    const filter: any = {};
     const status = url.searchParams.get("status");
     if (status) filter.status = status;
     json(res, workflowEngine.listRuns(filter));
@@ -893,7 +891,7 @@ async function handleRequest(req, res) {
   if (method === "GET" && pathname === "/api/autopilot/goals") {
     const autopilot = daemon.moduleLoader.getModule("autopilot");
     if (!autopilot || !autopilot.api) { json(res, { error: "autopilot module not available" }, 503); return; }
-    const filter = {};
+    const filter: any = {};
     const status = url.searchParams.get("status");
     if (status) filter.status = status;
     json(res, autopilot.api.listGoals(filter));
@@ -902,7 +900,7 @@ async function handleRequest(req, res) {
   if (method === "POST" && pathname === "/api/autopilot/goals") {
     const autopilot = daemon.moduleLoader.getModule("autopilot");
     if (!autopilot || !autopilot.api) { json(res, { error: "autopilot module not available" }, 503); return; }
-    const body = await readBody(req);
+    const body: any = await readBody(req);
     const goal = autopilot.api.setGoal(body);
     json(res, goal, 201);
     return;
@@ -941,7 +939,7 @@ async function handleRequest(req, res) {
   json(res, { error: "not found" }, 404);
 }
 
-export function start(daemon, port, options = {}) {
+export function start(daemon, port, options: any = {}) {
   daemonInstance = daemon;
   sseBroadcaster.init();
   if (options.token) {

@@ -60,7 +60,7 @@ const LOCK_DEFAULT_INTERVAL_MS = 10;
 const LOCK_STALE_MS = 30_000;
 const TMP_STALE_MS = 60_000;
 
-function withFileLockSync(filePath, op, opts = {}) {
+function withFileLockSync(filePath, op, opts: any = {}) {
   const lockPath = filePath + LOCK_SUFFIX;
   const timeoutMs = opts.timeoutMs ?? LOCK_DEFAULT_TIMEOUT_MS;
   const intervalMs = opts.intervalMs ?? LOCK_DEFAULT_INTERVAL_MS;
@@ -178,7 +178,7 @@ export function load(id) {
   }
 }
 
-export function list(filter = {}) {
+export function list(filter: any = {}) {
   const dir = getDir();
   if (!fs.existsSync(dir)) return [];
 
