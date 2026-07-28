@@ -14,7 +14,7 @@
     "postinstall": "node dist/bin/setup.js"
   },
   "engines": {
-    "node": ">=20.0.0"
+    "node": ">=22.0.0"
   },
   "dependencies": {
     "@zana-ai/core": "0.4.1",

@@ -58,6 +58,25 @@ EOF
   echo "==> Authenticated as: $(npm whoami)"
 fi
 
+# --- quality gate: never publish a red build -------------------------------
+# A publish is irreversible-ish (npm won't let you clobber a version, and users
+# pull `@latest`). Typecheck + the full test suite MUST pass first. `pretest`
+# (scripts/check-node.js) also front-runs the native-ABI mismatch here so a
+# wrong-Node release box fails with a clear message, not a cryptic red suite.
+#
+# Typecheck is a real gate again: the ~243-error backlog was burned down to zero
+# (2026-07-28). Per-package builds emit with `"noCheck": true`, so `npm run
+# typecheck` is the only thing that type-checks the sources — gate on it.
+# Skip only with an explicit, loud opt-out.
+if [ "${SKIP_TESTS:-0}" = "1" ]; then
+  printf '==> \033[33mWARNING: SKIP_TESTS=1 — publishing WITHOUT typecheck/tests.\033[0m\n' >&2
+else
+  echo "==> Typechecking..."
+  npm run typecheck
+  echo "==> Running full test suite..."
+  npm test
+fi
+
 # --- build the runtime fresh so dist/ matches package.json versions ----------
 echo "==> Building runtime..."
 npm run build:runtime

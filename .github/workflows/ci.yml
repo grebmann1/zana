@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# Cancel superseded runs on the same ref — keeps PR feedback fast.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Node 22 is canonical: it matches the volta.node pin, the daemon's ABI
+      # guard, and the better-sqlite3 prebuilt (ABI 127). Testing on the shipped
+      # Node is the point — do not float this to latest.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      # npm ci installs from the lockfile and (re)builds better-sqlite3's native
+      # addon for this Node's ABI. check:node then proves the addon actually
+      # loads before we spend time testing.
+      - name: Install
+        run: npm ci
+
+      - name: Native ABI preflight
+        run: npm run check:node
+
+      # Enforced gates. Typecheck is blocking: the ~243-error backlog was burned
+      # down to zero (2026-07-28), so any new type error now fails CI. Per-package
+      # builds still emit with `noCheck: true`, so this step is the ONLY thing
+      # that type-checks the sources — keep it green.
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Test
+        run: npm test
+
+      - name: Build runtime
+        run: npm run build:runtime

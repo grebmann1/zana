@@ -1,5 +1,32 @@
 # Zana — Project Review
 
+> ⚠️ **HISTORICAL — superseded (verified 2026-07-28, v0.4.1).** This 2026-06-04
+> snapshot predates the `@zana-ai/contracts` extraction and the `manager.ts`
+> split. Most findings below are **already fixed**: plist XML injection
+> (`escapeXml()` in `service-manager.ts`), tickets tenant-isolation
+> (`WorkspaceNotInitializedError` gate in `db.ts`), the `manager.ts` god-module
+> (split into `agents/lifecycle.ts` + `agents/dispatch.ts`), and the cross-package
+> cycle (the `contracts` base layer + `lazyRequire` helper). Kept for audit
+> history — do NOT treat its open items as current.
+>
+> **Live gaps found 2026-07-28 (v0.4.1) and their status:**
+> - **CI** — there was none. Added `.github/workflows/ci.yml` (Node 22 → `npm ci`
+>   → ABI preflight → `npm test` → `build:runtime`). ✅
+> - **Release had no test gate** — `scripts/release.sh` published without running
+>   tests. Now runs `npm test` before build/publish (opt out with `SKIP_TESTS=1`). ✅
+> - **Node/ABI version story** — `engines` said `>=20` while the daemon hard-requires
+>   Node 22 (ABI 127) and better-sqlite3 ships a prebuilt for it. A Node-24 dev box
+>   produced 42 red tests from one ABI mismatch. Reconciled `engines` to `>=22`,
+>   added `scripts/check-node.js` (a `pretest` addon-load probe with an actionable
+>   message), fixed the daemon's stale "v11" text. ✅
+> - **`npm run typecheck` was red (~243 errors) and always had been** — per-package
+>   builds emit with `"noCheck": true`, so the `.ts` sources compiled to JS without
+>   ever being type-checked. All 243 were type-annotation debt (untyped `= {}`
+>   params/locals inferring the empty type, plus one CJS/ESM `selectModel` export
+>   and a few optional-arg widenings), not runtime bugs. **Burned down to 0**
+>   (type-only edits across 32 files; all 4828 tests still green, `strict` variant
+>   also 0). Typecheck is now a **blocking** gate in both CI and `release.sh`. ✅
+
 _Generated 2026-06-04 by a 5-reviewer native council (researcher, architect, security-reviewer, code-reviewer, docs-reviewer)._
 
 ## TL;DR

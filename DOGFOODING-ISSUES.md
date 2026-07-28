@@ -1,5 +1,9 @@
 # Zana dogfooding issues — Post-Review Cleanup sprint (2026-06-04)
 
+> ⚠️ **HISTORICAL (2026-06-04).** Snapshot from one dogfooding sprint; most
+> items are marked ✅ fixed inline. Kept for audit history — not a current
+> to-do list. See `REVIEW.md`'s banner for what's live as of 2026-07-28.
+
 Issues observed while orchestrating the sprint with our own ticket / sprint /
 council / agent primitives. Process these into tickets in a follow-up sprint.
 

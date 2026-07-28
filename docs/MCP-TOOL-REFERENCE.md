@@ -48,10 +48,13 @@ Looking for end-to-end examples instead of per-tool signatures? See [`RECIPES.md
 - [`zana_discover_agents`](#zana_discover_agents)
 - [`zana_event_emit`](#zana_event_emit)
 - [`zana_event_query`](#zana_event_query)
+- [`zana_events_after`](#zana_events_after)
+- [`zana_events_subscribe`](#zana_events_subscribe)
 - [`zana_get_profile`](#zana_get_profile)
 - [`zana_get_skill`](#zana_get_skill)
 - [`zana_get_team`](#zana_get_team)
 - [`zana_kill_agent`](#zana_kill_agent)
+- [`zana_latest_seq`](#zana_latest_seq)
 - [`zana_list_agents`](#zana_list_agents)
 - [`zana_list_channel_subscribers`](#zana_list_channel_subscribers)
 - [`zana_list_channels`](#zana_list_channels)
@@ -1086,6 +1089,41 @@ _No input parameters._
 
 ---
 
+## zana_events_after
+
+**Description:** One-shot catch-up: returns buffered events with seq strictly greater than the provided value, in order. If `seq` predates the oldest buffered event, `gap` is true — the returned list is incomplete and you should resync.
+
+**Input:**
+
+| Field | Type | Required | Enum / Notes |
+|---|---|---|---|
+| seq | number | yes | Return events with seq strictly greater than this. |
+
+**Output shape:** TODO — not yet documented. Read the handler before guessing field names.
+
+**Source:**
+- MCP wrapper: `packages/mcp/src/registrations/events.ts:47`
+
+---
+
+## zana_events_subscribe
+
+**Description:** Catch up on the sequenced event stream. Returns buffered events after `seq` (or the last 100 when omitted) plus the latest sequence number. MCP is request/response, so poll zana_events_after to keep tailing live.
+
+**Input:**
+
+| Field | Type | Required | Enum / Notes |
+|---|---|---|---|
+| limit | number | no | Max recent events when `seq` is omitted (default 100). |
+| seq | number | no | Return events with seq greater than this. Omit to get the most recent events. |
+
+**Output shape:** TODO — not yet documented. Read the handler before guessing field names.
+
+**Source:**
+- MCP wrapper: `packages/mcp/src/registrations/events.ts:35`
+
+---
+
 ## zana_get_profile
 
 **Description:** Get the full configuration of a specific profile.
@@ -1194,6 +1232,21 @@ _No input parameters._
 **Source:**
 - MCP wrapper: `packages/mcp/src/registrations/agents.ts:101`
 - Handler: `packages/core/src/agents/manager.ts case 'kill_agent'`
+
+---
+
+## zana_latest_seq
+
+**Description:** Return the highest sequence number assigned so far (0 if no events yet). Use to bootstrap a subscription.
+
+**Input:**
+
+_No input parameters._
+
+**Output shape:** TODO — not yet documented. Read the handler before guessing field names.
+
+**Source:**
+- MCP wrapper: `packages/mcp/src/registrations/events.ts:59`
 
 ---
 
