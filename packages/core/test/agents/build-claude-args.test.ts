@@ -4,11 +4,23 @@
 // require("@zana-ai/extras") at call-time. vi.mock() does not intercept
 // that dynamic CJS require in vitest SSR mode, so the real skillStore
 // (and its global skills from disk) is always active here.
-// Tests below are written to be deterministic regardless of which global
-// skills happen to be installed — they assert on structure, not content.
-import { describe, it, expect } from "vitest";
+//
+// The skills block is only emitted when at least one GLOBAL instruction skill
+// exists on disk. The sole shipped built-in (ticket-workflow) is `global:false`,
+// so a clean checkout surfaces NO global skills — the original test passed only
+// because the host's ~/.zana/skills happened to hold leftover global skills, and
+// failed on a pristine CI runner. spawner.ts reaches skillStore through a dynamic
+// require("@zana-ai/extras") (dist), which vi.mock cannot intercept and whose
+// SKILLS_DIR getter is non-configurable — so we can't redirect it. Instead the
+// skillStore-integration block below GUARANTEES the precondition it asserts:
+// seed one uniquely-named global skill into the real SKILLS_DIR (both source and
+// dist skillStore resolve the same ~/.zana/skills path) and remove it after. The
+// assertions only check the header's presence/ordering, so any ambient skills are
+// harmless; seeding our own makes the block deterministic on a pristine machine.
+import { describe, it, expect, beforeEach, afterEach } from "vitest";
 
 import { buildClaudeArgs } from "@zana-ai/core/src/agents/spawner.ts";
+import { saveSkill, deleteSkill } from "@zana-ai/extras/src/settings/skill-store.ts";
 
 // Helper: find the value immediately following a CLI flag in an args array.
 function flagValue(args: string[], flag: string): string | undefined {
@@ -80,9 +92,30 @@ describe("buildClaudeArgs — basic arg generation", () => {
 });
 
 describe("buildClaudeArgs — skillStore integration (structural invariants)", () => {
+  // Uniquely named so we never collide with a real user skill and our afterEach
+  // only removes what we created.
+  const SEED_ID = "zz-build-args-test-global-skill";
+
+  beforeEach(() => {
+    // Guarantee the precondition: at least one GLOBAL instruction skill on disk,
+    // so the skills block is emitted even on a pristine ~/.zana (the shipped
+    // built-in is global:false and would NOT surface here).
+    saveSkill({
+      id: SEED_ID,
+      name: "zz-build-args-test-global",
+      type: "instruction",
+      enabled: true,
+      global: true,
+      content: "deterministic global instruction for buildClaudeArgs tests",
+    });
+  });
+
+  afterEach(() => {
+    deleteSkill(SEED_ID);
+  });
+
   it("always emits --append-system-prompt with the ZANA SKILLS header", () => {
-    // Global skills are loaded from disk; regardless of which skills are
-    // installed the marker and header must appear.
+    // With a global skill seeded above, the marker and header must appear.
     const args = buildClaudeArgs({ id: "any-profile" });
     const val = flagValue(args, "--append-system-prompt");
     expect(val).toBeDefined();
