@@ -16,34 +16,76 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import * as path from "node:path";
 
-// ── Mock @zana-ai/core ────────────────────────────────────────────────────────
-// The autopilot index.js calls require("@zana-ai/core").agents.{manager,profileStore}
-// inside runGoal.  We supply a stub profile so getProfile() succeeds (preventing
-// the synchronous "evaluator profile not found" short-circuit that would set
-// goal.status = "failed" before setGoal() returns), and a manager whose
-// spawnHeadlessAgent returns a fake agentId with getAgent() always returning
-// null — the waitForAgent loop parks on `await new Promise(r=>setTimeout(r,2000))`
-// and never advances during the test.
-vi.mock("@zana-ai/core", () => ({
-  agents: {
-    manager: {
-      spawnHeadlessAgent: vi.fn().mockReturnValue({ agentId: "mock-agent-001" }),
-      getAgent: vi.fn().mockReturnValue(null),
-      killAgent: vi.fn(),
-    },
-    profileStore: {
-      getProfile: vi.fn().mockReturnValue({ id: "code-reviewer", name: "Code Reviewer" }),
-    },
-  },
-}));
-
 const MODULE_PATH = path.resolve(__dirname, "../../modules/autopilot/index.js");
+
+// ── Stub @zana-ai/core via require.cache (NOT vi.mock) ──────────────────────────
+// autopilot/index.js is a hand-written CJS module plugin loaded below through a
+// raw require(MODULE_PATH); inside runGoal it does
+// require("@zana-ai/core").agents.{manager,profileStore}. That is Node's own
+// require, which vi.mock (a vitest ESM-transform hook) does NOT intercept — a
+// vi.mock("@zana-ai/core") here is dead code, and the REAL agent manager runs and
+// spawns real `claude` processes (observed: ~19 spawned in a single run). Locally
+// `claude` is on PATH so the spawn silently succeeds and the tests pass; on a
+// runner without `claude` the spawn emits `spawn claude ENOENT`, that rejection
+// escapes the parked runGoal loop unhandled, and the whole suite fails even though
+// every assertion passed.
+//
+// The reliable interception point is Node's module cache: overwrite the resolved
+// @zana-ai/core cache entry with our stub before the module requires it, and
+// restore the original afterward. The stub supplies a profile so getProfile()
+// succeeds (avoiding the synchronous "evaluator profile not found" short-circuit
+// that would flip goal.status to "failed" before setGoal() returns) and a manager
+// whose getAgent() always returns null, so waitForAgent parks on its setTimeout
+// and never advances during the test — and never spawns anything real.
+const CORE_ID = require.resolve("@zana-ai/core");
+
+function installCoreStub() {
+  const prev = require.cache[CORE_ID];
+  const stubExports = {
+    agents: {
+      manager: {
+        spawnHeadlessAgent: vi.fn().mockReturnValue({ agentId: "mock-agent-001" }),
+        getAgent: vi.fn().mockReturnValue(null),
+        killAgent: vi.fn(),
+      },
+      profileStore: {
+        getProfile: vi.fn().mockReturnValue({ id: "code-reviewer", name: "Code Reviewer" }),
+      },
+    },
+  };
+  require.cache[CORE_ID] = {
+    id: CORE_ID,
+    filename: CORE_ID,
+    loaded: true,
+    exports: stubExports,
+  } as any;
+  // Restorer: put the real module back (or drop the entry if it wasn't loaded yet),
+  // so we never leave a stubbed core behind for other test files in this worker.
+  return () => {
+    if (prev) require.cache[CORE_ID] = prev;
+    else delete require.cache[CORE_ID];
+  };
+}
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
+// Restorer for the active core stub, set by freshModule() and invoked in
+// afterEach so the real @zana-ai/core is put back for subsequent test files.
+let restoreCoreStub: (() => void) | null = null;
+
 function freshModule() {
+  // Stub core in the module cache BEFORE (re)loading the plugin, so its internal
+  // require("@zana-ai/core") resolves to the stub rather than the real manager.
+  restoreCoreStub?.();
+  restoreCoreStub = installCoreStub();
   delete require.cache[require.resolve(MODULE_PATH)];
   return require(MODULE_PATH);
+}
+
+function teardownModule() {
+  delete require.cache[require.resolve(MODULE_PATH)];
+  restoreCoreStub?.();
+  restoreCoreStub = null;
 }
 
 function makeCtx(cfg: Record<string, unknown> = {}) {
@@ -76,7 +118,7 @@ function makeCtx(cfg: Record<string, unknown> = {}) {
 
 describe("autopilot module — init()", () => {
   afterEach(() => {
-    delete require.cache[require.resolve(MODULE_PATH)];
+    teardownModule();
   });
 
   it("returns the 4-method API", async () => {
@@ -103,6 +145,14 @@ describe("autopilot module — goal lifecycle", () => {
   let killAgentSpy: ReturnType<typeof vi.fn>;
 
   beforeEach(async () => {
+    // Fake timers make runGoal's background loop park deterministically on its
+    // first `await new Promise(r => setTimeout(r, 2000))` inside waitForAgent —
+    // exactly the "never advances during the test" behavior this file's header
+    // describes. With REAL timers that loop actually fires every 2s (getAgent()
+    // returns null → waitForAgent returns after each tick → the loop advances),
+    // leaking real background timers that saturate the event loop under full-
+    // suite parallel load and flakily time out these otherwise-instant tests.
+    vi.useFakeTimers();
     const mod = freshModule();
     const built = makeCtx();
     busEmits = built.busEmits;
@@ -111,7 +161,8 @@ describe("autopilot module — goal lifecycle", () => {
   });
 
   afterEach(() => {
-    delete require.cache[require.resolve(MODULE_PATH)];
+    vi.useRealTimers();
+    teardownModule();
   });
 
   // ── setGoal ──────────────────────────────────────────────────────────────
@@ -259,8 +310,11 @@ describe("autopilot module — goal lifecycle", () => {
   it("cancelGoal() with no in-flight agent skips killAgent (guard works)", async () => {
     killAgentSpy.mockClear();
     const { goalId } = await api.setGoal({ title: "No in-flight", criteria: "C", steps: [] });
-    // Don't plant a currentAgentId — runGoal hasn't reached spawn yet, so
-    // goal.currentAgentId is unset.
+    // With steps:[], runGoal runs synchronously up to the evaluator spawn (its
+    // first await is inside waitForAgent), so goal.currentAgentId IS set by the
+    // time setGoal resolves. To exercise the guard's false branch deterministically,
+    // clear it via the test seam rather than relying on runGoal not having spawned.
+    expect(api._setGoalCurrentAgentForTest(goalId, null)).toBe(true);
     api.cancelGoal(goalId);
 
     expect(killAgentSpy).not.toHaveBeenCalled();
