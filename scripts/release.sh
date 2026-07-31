@@ -58,6 +58,14 @@ EOF
   echo "==> Authenticated as: $(npm whoami)"
 fi
 
+# --- build the runtime fresh so dist/ matches package.json versions ----------
+# Build BEFORE the gates: the cross-package `@zana-ai/*` imports (sources and
+# tests) resolve through each package's `dist/`, so typecheck and the suite
+# can't resolve sibling packages until the runtime is built. This also gives us
+# the fresh dist/ that gets published below.
+echo "==> Building runtime..."
+npm run build:runtime
+
 # --- quality gate: never publish a red build -------------------------------
 # A publish is irreversible-ish (npm won't let you clobber a version, and users
 # pull `@latest`). Typecheck + the full test suite MUST pass first. `pretest`
@@ -76,10 +84,6 @@ else
   echo "==> Running full test suite..."
   npm test
 fi
-
-# --- build the runtime fresh so dist/ matches package.json versions ----------
-echo "==> Building runtime..."
-npm run build:runtime
 
 # --- publish in dependency order ---------------------------------------------
 # Each package's internal @zana-ai/* deps must already exist on the registry
